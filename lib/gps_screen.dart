@@ -1,0 +1,1876 @@
+import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:flutter_compass/flutter_compass.dart';
+import 'package:http/http.dart' as http;
+import 'package:wakelock_plus/wakelock_plus.dart'; // ✨ INYECTADO: Paquete de Batería
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'dart:async';
+import 'package:flutter/services.dart';
+import 'dart:io' show Platform;
+import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
+
+class HoleGpsScreen extends StatefulWidget {
+  final int holeNumber;
+  final Map<String, dynamic> holeData;
+
+  // ✨ INYECTADO: contexto opcional de la ronda para poder anotar golpes y
+  // moverse de hoyo en hoyo sin salir de la pantalla de GPS. Si no se pasan
+  // (por ejemplo, si en el futuro se abre esta pantalla desde otro lugar sin
+  // una ronda activa), la pantalla sigue funcionando igual que antes, solo
+  // sin el panel de golpes ni las flechas de navegación.
+  final Map<int, dynamic>? topografiaCancha;
+  final List<dynamic>? playersData;
+  final int totalHoyos;
+  final bool tarjetaYaFirmada;
+  final void Function(dynamic player, dynamic holeData, int? strokes)? onGuardarGolpe;
+  // ✨ INYECTADO: id del horario/grupo (tee_time), necesario para Match Play
+  // y Apuestas (Nassau) — sin esto no se puede mostrar el botón ⚔️.
+  final int? teeTimeId;
+  // ✨ INYECTADO: para poder calcular y mostrar el total de golpes acumulado
+  // DE QUIEN ESTÁ MIRANDO LA PANTALLA (no de todo el grupo) — ver _miTotal().
+  final int? currentUserId;
+
+  const HoleGpsScreen({
+    super.key,
+    required this.holeNumber,
+    required this.holeData,
+    this.topografiaCancha,
+    this.playersData,
+    this.totalHoyos = 18,
+    this.tarjetaYaFirmada = false,
+    this.onGuardarGolpe,
+    this.teeTimeId,
+    this.currentUserId,
+  });
+
+  @override
+  State<HoleGpsScreen> createState() => _HoleGpsScreenState();
+}
+
+class _HoleGpsScreenState extends State<HoleGpsScreen> {
+  GoogleMapController? mapController;
+  
+  // Distancias al Green
+  int _distFront = 0;
+  int _distCenter = 0;
+  int _distBack = 0;
+  
+  // Targeting
+  LatLng? _puntoObjetivo;
+  int _distanciaAlObjetivo = 0;
+  int _distTargetPlaysLike = 0;
+  int _distanciaObjetivoAlGreen = 0;
+  
+  // Clima
+  int _playsLike = 0;
+  final String _vientoInfo = '';
+  double _windSpeedMph = 0.0;
+  double _windDirectionDeg = 0.0;
+  double _temperatura = 0.0;
+
+  // ✨ INYECTADO: cronómetro por hoyo (se reinicia en cada _cambiarHoyo) y
+  // cronómetro de toda la partida (arranca al entrar al GPS y no se
+  // reinicia). Solo se muestran los minutos, sin texto — un timer chiquito
+  // a la izquierda de la franja de clima/brisa (por hoyo) y otro a la
+  // derecha (partida completa). _tickCronometros solo fuerza el rebuild
+  // cada 15s para que el número avance sin tener que tocar nada más.
+  DateTime _inicioHoyo = DateTime.now();
+  DateTime _inicioRonda = DateTime.now();
+  Timer? _tickCronometros;
+  int get _minutosHoyo => DateTime.now().difference(_inicioHoyo).inMinutes;
+  int get _minutosRonda => DateTime.now().difference(_inicioRonda).inMinutes;
+
+  // ✨ INYECTADO: precisión y suavizado del GPS. El GPS del celular reporta
+  // fixes con error horizontal variable (3-15m a cielo abierto, pero puede
+  // saltar a 30-50m+ bajo árboles, nubes o cerca de edificios). Sin filtrar
+  // esto, la yardada mostrada "salta" cada vez que llega un fix ruidoso.
+  // _smoothLat/_smoothLng guardan la posición ya suavizada (promedio
+  // ponderado por la precisión reportada); _gpsAccuracyM es la precisión del
+  // último fix crudo, para mostrarle al jugador qué tan confiable es la
+  // yardada en ese momento.
+  double? _smoothLat;
+  double? _smoothLng;
+  double _gpsAccuracyM = 0.0;
+
+  bool _isLoadingLocation = true;
+  final bool _modoTorneo = false; // false = entrenamiento (distancias ajustadas por clima)
+  
+  // Variables para la Brújula y Visión 3D
+  bool _modoBrujula3D = false;
+  double _heading = 0.0;
+  StreamSubscription<CompassEvent>? _compassSubscription;
+  StreamSubscription<Position>? _positionStreamSubscription; // ✨ INYECTADO: Flujo Continuo GPS
+
+  // ✨ INYECTADO: control de re-encuadre automático (jugador + bandera
+  // siempre visibles, sin que el usuario tenga que hacer zoom/girar a mano
+  // — pensado para jugar con guante o lluvia).
+  LatLng? _ultimaPosCentrada;
+  DateTime _ultimoCentrado = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // ✨ INYECTADO: hoyo actualmente mostrado (mutable, para poder avanzar o
+  // retroceder de hoyo sin cerrar la pantalla de GPS). Arranca con lo que
+  // venga del widget pero puede cambiar con _cambiarHoyo().
+  late int _currentHoleNumber;
+  late Map<String, dynamic> _currentHoleData;
+
+  // Topografía
+  double greenCenterLat = 13.6700; 
+  double greenCenterLng = -89.2800; 
+  double greenAlt = 0.0;
+  double greenFrontLat = 13.6700; 
+  double greenFrontLng = -89.2800;
+  double greenBackLat = 13.6700; 
+  double greenBackLng = -89.2800;
+  
+  Position? _currentPosition;
+  final Set<Marker> _markers = {};
+  final Set<Polyline> _polylines = {};
+
+  // ✨ INYECTADO: ubicación del carrito de alimentos, mostrada como un marcador
+  // más en este mismo mapa (sin centrar cámara ni seguirlo) — si alguien lo
+  // quiere ubicar, simplemente mueve el mapa hasta encontrarlo.
+  static const _kApiBaseCarrito = 'https://paragon-api-dev-626760352198.us-central1.run.app';
+  LatLng? _posCarrito;
+  Timer? _pollCarritoGps;
+
+  BitmapDescriptor? _iconFrontFlag;
+  BitmapDescriptor? _iconCenterFlag;
+  BitmapDescriptor? _iconBackFlag;
+  BitmapDescriptor? _iconBall;
+
+  // ✨ INYECTADO: copia local y mutable de los jugadores/golpes, separada de
+  // _playersData (que es una foto fija tomada al abrir esta pantalla).
+  // Se refresca sola cada 15s desde el servidor para que, si un compañero
+  // anota desde la tarjeta (u otro celular) mientras uno está en el GPS, se
+  // vea reflejado acá sin tener que salir y volver a entrar.
+  List<dynamic>? _playersDataLocal;
+  Timer? _pollScores;
+
+  // ✨ INYECTADO: anotación individual rápida (#33) — golpes que el jugador
+  // está ajustando con +/- para su PROPIO hoyo actual, antes de confirmar
+  // con la flecha. null = todavía no tocó nada, se muestra su score ya
+  // guardado (o el par si no tiene).
+  int? _miGolpesPendiente;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentHoleNumber = widget.holeNumber;
+    _currentHoleData = widget.holeData;
+    _playersDataLocal = widget.playersData;
+    if (widget.teeTimeId != null) {
+      _pollScores = Timer.periodic(const Duration(seconds: 15), (_) => _refrescarScoresDesdeServidor());
+    }
+
+    // ✨ INYECTADO: arrancan los dos cronómetros (hoyo y partida) justo al
+    // entrar al GPS, y se refresca el número cada 15s.
+    _inicioHoyo = DateTime.now();
+    _inicioRonda = DateTime.now();
+    _tickCronometros = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+
+    // ✨ INYECTADO: Evita que la pantalla se apague mientras mides yardas en el campo
+    WakelockPlus.enable();
+
+    _initIconosEspeciales();
+    _iniciarBrujula();
+    _iniciarGpsContinuo();
+
+    // ✨ INYECTADO: marcador del carrito de alimentos en el mapa de cancha.
+    // Solo visual — el jugador mueve el mapa para encontrarlo, no hay
+    // seguimiento de cámara ni notificación asociada a esto.
+    _cargarCarritoGps();
+    _pollCarritoGps = Timer.periodic(const Duration(seconds: 15), (_) => _cargarCarritoGps());
+
+    // ✨ INYECTADO: al entrar al GPS ya se está "en juego" — se dispara el
+    // bloqueo de la ronda (modo de juego, parejas y apuestas dejan de poder
+    // editarse) y se congela el handicap de cada jugador en ese instante,
+    // para que la tarjeta quede como un registro histórico inmutable. Es
+    // idempotente: si la ronda ya estaba bloqueada, el backend no hace nada.
+    _iniciarRondaSiAplica();
+
+    // ✨ INYECTADO: arranca la Live Activity (Dynamic Island / pantalla de
+    // bloqueo) al entrar al GPS. Si la Widget Extension nativa todavía no
+    // está configurada en Xcode, esto no hace nada (ver live_activity_service.dart).
+    _actualizarLiveActivity(iniciar: true);
+  }
+
+  // ✨ INYECTADO: acceso a la lista de jugadores que usa toda la pantalla.
+  // Es la copia local (se refresca sola, ver _refrescarScoresDesdeServidor),
+  // no _playersData directamente — así el resto del código no cambia.
+  List<dynamic>? get _playersData => _playersDataLocal;
+
+  // ✨ INYECTADO: refresca los golpes de TODO el grupo desde el servidor
+  // mientras se está en el GPS (#32). No toca cámara ni mapa, solo los datos
+  // de golpes — así si un compañero anota desde la tarjeta (u otro celular)
+  // se ve reflejado acá sin salir y volver a entrar a esta pantalla.
+  Future<void> _refrescarScoresDesdeServidor() async {
+    final teeTimeId = widget.teeTimeId;
+    if (teeTimeId == null) return;
+    try {
+      final res = await http
+          .get(Uri.parse('$_kApiBaseCarrito/scores/card?tee_time_id=$teeTimeId'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return;
+      final data = json.decode(res.body);
+      if (data['success'] != true || data['data'] == null) return;
+      if (!mounted) return;
+      setState(() {
+        _playersDataLocal = List<dynamic>.from(data['data']);
+      });
+    } catch (_) {
+      // Sin señal: seguimos mostrando lo que ya tenemos, se reintenta solo
+      // en el próximo ciclo de 15s.
+    }
+  }
+
+  // Par del hoyo actual: se guarda por jugador en `holes`, pero es el mismo
+  // valor para todos — alcanza con leerlo del primer jugador disponible.
+  int _parHoyoActual() {
+    if (_playersData == null || _playersData!.isEmpty) return 4;
+    return (_holeScoreDataPara(_playersData!.first)['par'] as num?)?.toInt() ?? 4;
+  }
+
+  // ✨ INYECTADO: empuja el estado actual (hoyo, par, distancia al green,
+  // total de golpes y vs. par) a la Live Activity. `iniciar: true` solo la
+  // primera vez (crea la actividad); el resto de las veces la actualiza.
+  void _actualizarLiveActivity({bool iniciar = false}) {
+    final t = _miTotal();
+    final hoyo = _currentHoleNumber;
+    final par = _parHoyoActual();
+    final distancia = _playsLike;
+    final total = t?['total'] ?? 0;
+    final vsPar = t?['vsPar'] ?? 0;
+    if (iniciar) {
+      // ✨ INYECTADO: si había un countdown de "tee time en 60 min" corriendo
+      // (porque el aviso llegó mientras el jugador todavía no entraba al
+      // GPS), lo cerramos acá — ya arrancó la ronda de verdad, el countdown
+      // no aplica más.
+      LiveActivityService.instance.terminarCountdownTeeTime();
+      LiveActivityService.instance.iniciar(hoyo: hoyo, par: par, distancia: distancia, total: total, vsPar: vsPar);
+    } else {
+      LiveActivityService.instance.actualizar(hoyo: hoyo, par: par, distancia: distancia, total: total, vsPar: vsPar);
+    }
+  }
+
+  Future<void> _iniciarRondaSiAplica() async {
+    final teeTimeId = widget.teeTimeId;
+    if (teeTimeId == null) return;
+    try {
+      await http
+          .post(Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/iniciar-ronda'))
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Si falla (sin señal, etc.) no bloqueamos el GPS — el backend lo
+      // intentará de nuevo en la próxima oportunidad (p. ej. al abrir el
+      // diálogo de Match Play/Apuestas).
+    }
+  }
+
+  @override
+  void dispose() {
+    // ✨ INYECTADO: Limpiamos los recursos para ahorrar batería
+    WakelockPlus.disable();
+    _compassSubscription?.cancel();
+    _positionStreamSubscription?.cancel();
+    _pollCarritoGps?.cancel();
+    _pollScores?.cancel();
+    _tickCronometros?.cancel();
+    // ✨ INYECTADO: al salir del GPS (volver a la tarjeta) se termina la
+    // Live Activity — ya no tiene sentido seguir mostrando hoyo/distancia.
+    LiveActivityService.instance.terminar();
+    super.dispose();
+  }
+
+  // ✨ INYECTADO: consulta la posición del carrito y la refleja como marcador.
+  // No mueve la cámara ni reordena nada más del mapa.
+  Future<void> _cargarCarritoGps() async {
+    try {
+      final res = await http
+          .get(Uri.parse('$_kApiBaseCarrito/carrito/ubicacion?club_id=el_encanto'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return;
+      final data = json.decode(res.body);
+      if (data['success'] != true || data['data'] == null) return;
+      final d = data['data'];
+      final lat = double.tryParse(d['latitud']?.toString() ?? '');
+      final lng = double.tryParse(d['longitud']?.toString() ?? '');
+      if (lat == null || lng == null) return;
+      if (!mounted) return;
+      setState(() {
+        _posCarrito = LatLng(lat, lng);
+        _actualizarMarkerCarrito();
+      });
+    } catch (_) {}
+  }
+
+  void _actualizarMarkerCarrito() {
+    _markers.removeWhere((m) => m.markerId.value == 'carrito_en_cancha');
+    if (_posCarrito != null) {
+      _markers.add(Marker(
+        markerId: const MarkerId('carrito_en_cancha'),
+        position: _posCarrito!,
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
+        infoWindow: const InfoWindow(title: '🛒 Carrito de Alimentos'),
+      ));
+    }
+  }
+
+  // Motor de la Brújula en tiempo real
+  int _lastUpdateMs = 0;
+  
+  void _iniciarBrujula() {
+    _compassSubscription = FlutterCompass.events?.listen((event) {
+      if (event.heading != null) {
+        int nowMs = DateTime.now().millisecondsSinceEpoch;
+        
+        if (nowMs - _lastUpdateMs > 200) {
+          if (mounted) {
+            setState(() {
+              _heading = event.heading!;
+            });
+          }
+          _lastUpdateMs = nowMs;
+        }
+        
+        if (_modoBrujula3D && mapController != null && _currentPosition != null) {
+          mapController!.animateCamera(CameraUpdate.newCameraPosition(
+            CameraPosition(
+              target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+              bearing: _heading,
+              tilt: 65.0, 
+              zoom: 19.5,
+            )
+          ));
+        }
+      }
+    });
+  }
+
+  Future<void> _initIconosEspeciales() async {
+    _iconFrontFlag = await _dibujarBandera(Colors.red);
+    _iconCenterFlag = await _dibujarBandera(Colors.white);
+    _iconBackFlag = await _dibujarBandera(Colors.blue);
+    _iconBall = await _dibujarBolaDeGolf();
+    
+    _procesarDatosDelHoyo();
+    _obtenerUbicacionYCalcular();
+  }
+
+  Future<BitmapDescriptor> _dibujarBandera(Color colorBandera) async {
+    final ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
+    final Canvas canvas = Canvas(pictureRecorder);
+    final Paint paintPalo = Paint()..color = Colors.grey.shade300;
+    final Paint contorno = Paint()..color = Colors.black87..style = PaintingStyle.stroke..strokeWidth = 1.5;
+
+    final Rect asta = const Rect.fromLTWH(28, 10, 4, 50);
+    canvas.drawRect(asta, paintPalo);
+    canvas.drawRect(asta, contorno);
+
+    final Path pathBandera = Path()..moveTo(32, 12)..lineTo(58, 25)..lineTo(32, 38)..close();
+    canvas.drawPath(pathBandera, Paint()..color = colorBandera);
+    canvas.drawPath(pathBandera, contorno);
+
+    canvas.drawOval(const Rect.fromLTWH(20, 56, 20, 8), Paint()..color = Colors.black);
+
+    final ui.Image image = await pictureRecorder.endRecording().toImage(60, 70);
+    final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.fromBytes(byteData!.buffer.asUint8List());
+  }
+
+  Future<BitmapDescriptor> _dibujarBolaDeGolf() async {
+    final ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
+    final Canvas canvas = Canvas(pictureRecorder);
+    canvas.drawCircle(const Offset(25, 25), 15, Paint()..color = Colors.white);
+    canvas.drawCircle(const Offset(25, 25), 15, Paint()..color = Colors.black87..style = PaintingStyle.stroke..strokeWidth = 2);
+    final ui.Image image = await pictureRecorder.endRecording().toImage(50, 50);
+    final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.fromBytes(byteData!.buffer.asUint8List());
+  }
+
+  void _procesarDatosDelHoyo() {
+    _markers.clear();
+    
+    double fallbackLat = 13.6700;
+    double fallbackLng = -89.2800;
+
+    greenCenterLat = double.tryParse(_currentHoleData['green_lat']?.toString() ?? '') ?? fallbackLat;
+    greenCenterLng = double.tryParse(_currentHoleData['green_lng']?.toString() ?? '') ?? fallbackLng;
+    greenAlt = double.tryParse(_currentHoleData['green_alt']?.toString() ?? '0') ?? 0.0;
+
+    greenFrontLat = double.tryParse(_currentHoleData['green_front_lat']?.toString() ?? '') ?? greenCenterLat;
+    greenFrontLng = double.tryParse(_currentHoleData['green_front_lng']?.toString() ?? '') ?? greenCenterLng;
+    greenBackLat = double.tryParse(_currentHoleData['green_back_lat']?.toString() ?? '') ?? greenCenterLat;
+    greenBackLng = double.tryParse(_currentHoleData['green_back_lng']?.toString() ?? '') ?? greenCenterLng;
+
+    _markers.add(Marker(markerId: const MarkerId('green_front'), position: LatLng(greenFrontLat, greenFrontLng), icon: _iconFrontFlag ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed)));
+    _markers.add(Marker(markerId: const MarkerId('green_center'), position: LatLng(greenCenterLat, greenCenterLng), icon: _iconCenterFlag ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure)));
+    _markers.add(Marker(markerId: const MarkerId('green_back'), position: LatLng(greenBackLat, greenBackLng), icon: _iconBackFlag ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue)));
+
+    if (_currentHoleData['hazards_data'] != null) {
+      List<dynamic> hazards = _currentHoleData['hazards_data'] is String ? json.decode(_currentHoleData['hazards_data']) : _currentHoleData['hazards_data'];
+      for (int i = 0; i < hazards.length; i++) {
+        var h = hazards[i];
+        if (h['lat'] != null && h['lng'] != null) {
+          _markers.add(Marker(
+            markerId: MarkerId('hazard_$i'),
+            position: LatLng(double.parse(h['lat'].toString()), double.parse(h['lng'].toString())),
+            icon: BitmapDescriptor.defaultMarkerWithHue(h['type'] == 'water' ? BitmapDescriptor.hueAzure : BitmapDescriptor.hueOrange),
+          ));
+        }
+      }
+    }
+
+    // ✨ INYECTADO: _markers.clear() arriba borraría también el marcador del
+    // carrito de alimentos — lo restauramos aquí si ya teníamos su posición.
+    _actualizarMarkerCarrito();
+  }
+
+  void _actualizarLineasTiro() {
+    if (_currentPosition == null) return;
+    List<LatLng> points = [LatLng(_currentPosition!.latitude, _currentPosition!.longitude)];
+    if (_puntoObjetivo != null) points.add(_puntoObjetivo!); 
+    points.add(LatLng(greenCenterLat, greenCenterLng)); 
+    
+    setState(() {
+      _polylines.removeWhere((p) => p.polylineId.value == 'tiro_laser');
+      _polylines.add(Polyline(
+        polylineId: const PolylineId('tiro_laser'),
+        points: points,
+        color: Colors.yellowAccent,
+        width: 3,
+        patterns: [PatternItem.dash(15), PatternItem.gap(8)],
+      ));
+    });
+  }
+
+  // ✨ INYECTADO: posición actual ya suavizada (ver _actualizarPosicionSuavizada).
+  // Si todavía no hay suavizado calculado (primer fix), cae de vuelta a la
+  // posición cruda más reciente.
+  double get _latActual => _smoothLat ?? _currentPosition?.latitude ?? greenCenterLat;
+  double get _lngActual => _smoothLng ?? _currentPosition?.longitude ?? greenCenterLng;
+
+  // ✨ INYECTADO: filtra y suaviza cada fix nuevo del GPS antes de usarlo para
+  // calcular yardas. Un fix con error horizontal > 50m se descarta del todo
+  // (claramente un rebote/multipath, se mantiene la última posición buena).
+  // El resto se mezcla con la posición anterior, dándole más peso al fix
+  // nuevo cuanto mejor sea su precisión reportada — así un fix puntualmente
+  // malo (ej. 25m de error bajo un árbol) no hace saltar la yardada de golpe.
+  void _actualizarPosicionSuavizada(Position position) {
+    _gpsAccuracyM = position.accuracy;
+    if (position.accuracy > 50) return;
+
+    final double alpha = (1 - (position.accuracy / 30)).clamp(0.15, 0.9);
+    _smoothLat = _smoothLat == null ? position.latitude : _smoothLat! + alpha * (position.latitude - _smoothLat!);
+    _smoothLng = _smoothLng == null ? position.longitude : _smoothLng! + alpha * (position.longitude - _smoothLng!);
+  }
+
+  // ✨ INYECTADO: ajuste de viento/temperatura como PORCENTAJE de la distancia
+  // real del tiro, no como una cantidad fija de yardas. Antes se sumaba o
+  // restaba el mismo número de yardas sin importar si el tiro era de 50 o de
+  // 200 yardas (ej.: 15mph de viento le cambiaba 15 yardas por igual a un
+  // chip corto que a un drive), por eso la diferencia se sentía exagerada en
+  // tiros cortos. Ahora es proporcional, y el viento de frente castiga más
+  // de lo que ayuda el viento de cola (como en la realidad). Se limita a un
+  // máximo de ±30% para no dar números absurdos con vientos muy fuertes.
+  int _ajusteClimaYardas(int distanciaBaseYardas, double bearingGrados) {
+    if (distanciaBaseYardas <= 0) return 0;
+    final double bearingRad = bearingGrados * (math.pi / 180);
+    final double windRad = _windDirectionDeg * (math.pi / 180);
+    final double componenteViento = _windSpeedMph * math.cos(windRad - bearingRad); // + = de frente, - = de cola
+    final double pctViento = componenteViento >= 0 ? componenteViento * 0.015 : componenteViento * 0.0075;
+    final double pctTemp = -(_temperatura - 24.0) * 0.0015; // + calor = la bola vuela más lejos
+    final double factor = (pctViento + pctTemp).clamp(-0.30, 0.30);
+    return (distanciaBaseYardas * factor).round();
+  }
+
+  void _recalcularEstrategiaTiro() {
+    if (_currentPosition == null || _puntoObjetivo == null) return;
+    _distanciaAlObjetivo = (Geolocator.distanceBetween(_latActual, _lngActual, _puntoObjetivo!.latitude, _puntoObjetivo!.longitude) * 1.09361).round();
+    _distanciaObjetivoAlGreen = (Geolocator.distanceBetween(_puntoObjetivo!.latitude, _puntoObjetivo!.longitude, greenCenterLat, greenCenterLng) * 1.09361).round();
+
+    double bearingTarget = Geolocator.bearingBetween(_latActual, _lngActual, _puntoObjetivo!.latitude, _puntoObjetivo!.longitude);
+    if (bearingTarget < 0) bearingTarget += 360;
+    _distTargetPlaysLike = _distanciaAlObjetivo + _ajusteClimaYardas(_distanciaAlObjetivo, bearingTarget);
+    if (_distTargetPlaysLike < 0) _distTargetPlaysLike = 0;
+  }
+
+  void _onMapTapped(LatLng point) {
+    setState(() {
+      _puntoObjetivo = point;
+      _markers.removeWhere((m) => m.markerId.value == 'target_point');
+      _markers.add(Marker(markerId: const MarkerId('target_point'), position: point, icon: _iconBall ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueMagenta)));
+      _actualizarLineasTiro();
+      _recalcularEstrategiaTiro();
+      _modoBrujula3D = false; 
+    });
+  }
+
+  Future<void> _obtenerUbicacionYCalcular() async {
+    setState(() => _isLoadingLocation = true);
+
+    try {
+      // 1. Obtener clima y posición inicial
+      Position position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation);
+      _currentPosition = position;
+      _actualizarLineasTiro();
+
+      try {
+        final weatherRes = await http.get(Uri.parse('https://api.open-meteo.com/v1/forecast?latitude=${position.latitude}&longitude=${position.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m'));
+        if (weatherRes.statusCode == 200) {
+          final weatherData = json.decode(weatherRes.body)['current'];
+          _windSpeedMph = weatherData['wind_speed_10m'] * 0.621371; 
+          _windDirectionDeg = weatherData['wind_direction_10m'] * 1.0;
+          _temperatura = weatherData['temperature_2m'] * 1.0;
+        }
+      } catch (e) {}
+
+      _recalcularDistanciasTotales(position);
+
+      // ✨ INYECTADO: vista por defecto = bandera arriba, jugador abajo
+      // (en vez del encuadre norte-arriba que traía antes).
+      if (!_modoBrujula3D) {
+        _centrarCamaraHaciaGreen(position);
+      }
+
+      // ✨ INYECTADO: Iniciar el flujo continuo de GPS después de cargar el mapa
+      _iniciarGpsContinuo();
+
+    } catch (e) { setState(() => _isLoadingLocation = false); }
+  }
+
+  // ✨ INYECTADO: Encuadra el mapa rotado en la dirección jugador → bandera,
+  // de modo que el green/bandera siempre quede arriba en la pantalla y la
+  // posición actual del jugador abajo (así se acostumbra a leer la yardada).
+  void _centrarCamaraHaciaGreen(Position position) {
+    if (mapController == null) return;
+
+    // ✨ AJUSTE: usa la posición ya suavizada (_latActual/_lngActual) en vez
+    // del fix crudo, para que la cámara no salte con cada lectura ruidosa.
+    _ultimaPosCentrada = LatLng(_latActual, _lngActual);
+    _ultimoCentrado = DateTime.now();
+
+    double bearingHaciaGreen = Geolocator.bearingBetween(
+        _latActual, _lngActual, greenCenterLat, greenCenterLng);
+    if (bearingHaciaGreen < 0) bearingHaciaGreen += 360;
+
+    double distanciaMetros = Geolocator.distanceBetween(
+        _latActual, _lngActual, greenCenterLat, greenCenterLng);
+    double zoom = _calcularZoomParaDistancia(distanciaMetros, _latActual);
+
+    // Punto de la cámara entre jugador y green, recorrido un 35% desde el
+    // jugador hacia el green: deja al jugador hacia la parte baja de la
+    // pantalla y a la bandera hacia la parte alta.
+    double targetLat = _latActual + (greenCenterLat - _latActual) * 0.35;
+    double targetLng = _lngActual + (greenCenterLng - _lngActual) * 0.35;
+
+    mapController!.animateCamera(CameraUpdate.newCameraPosition(
+      CameraPosition(
+        target: LatLng(targetLat, targetLng),
+        zoom: zoom,
+        bearing: bearingHaciaGreen,
+        tilt: 0,
+      ),
+    ));
+  }
+
+  // ✨ INYECTADO: zoom aproximado para que la distancia jugador-green quepa
+  // cómodamente en pantalla (más cerrado en hoyos cortos, más abierto en
+  // hoyos largos), usando la fórmula estándar de metros/pixel de Web Mercator.
+  double _calcularZoomParaDistancia(double distanciaMetros, double latitud) {
+    const double pixelesObjetivo = 600 * 0.5;
+    double metrosPorPixelNecesarios = distanciaMetros / pixelesObjetivo;
+    double zoom = math.log(156543.03392 * math.cos(latitud * math.pi / 180) / metrosPorPixelNecesarios) / math.ln2;
+    return zoom.clamp(14.5, 19.5);
+  }
+
+  // ✨ INYECTADO: Lógica separada para recalcular rápido sin volver a llamar el clima
+  void _recalcularDistanciasTotales(Position position) {
+    // ✨ INYECTADO: filtra/suaviza el fix crudo antes de usarlo. A partir de
+    // acá, todas las distancias se calculan sobre _latActual/_lngActual
+    // (posición suavizada), no sobre el fix crudo que acaba de llegar.
+    _actualizarPosicionSuavizada(position);
+
+    List<Map<String, double>> puntosGreen = [
+        {'lat': greenFrontLat, 'lng': greenFrontLng},
+        {'lat': greenCenterLat, 'lng': greenCenterLng},
+        {'lat': greenBackLat, 'lng': greenBackLng},
+    ];
+    puntosGreen.sort((a, b) => Geolocator.distanceBetween(_latActual, _lngActual, a['lat']!, a['lng']!).compareTo(Geolocator.distanceBetween(_latActual, _lngActual, b['lat']!, b['lng']!)));
+
+    _distFront = (Geolocator.distanceBetween(_latActual, _lngActual, puntosGreen[0]['lat']!, puntosGreen[0]['lng']!) * 1.09361).round();
+    _distCenter = (Geolocator.distanceBetween(_latActual, _lngActual, greenCenterLat, greenCenterLng) * 1.09361).round();
+    _distBack = (Geolocator.distanceBetween(_latActual, _lngActual, puntosGreen[2]['lat']!, puntosGreen[2]['lng']!) * 1.09361).round();
+
+    // ✨ FIX: la altitud GPS del teléfono es poco confiable (puede saltar
+    // 50-100+ metros sin aviso). Antes se usaba 1 a 1 y sin filtro, lo que
+    // disparaba la "distancia jugada" muy por encima de lo real.
+    // Ahora: (1) solo se aplica si el propio GPS reporta buen margen de
+    // error vertical, (2) se usa la regla estándar de golf (~1/3 del
+    // desnivel bruto, no 1 a 1), y (3) se acota a un máximo razonable.
+    int altYards = 0;
+    final double altAcc = position.altitudeAccuracy; // geolocator: 0.0 si no está disponible
+    if (altAcc > 0 && altAcc <= 10) {
+      double diffMetros = greenAlt - position.altitude;
+      altYards = (((diffMetros / 3) * 1.09361).round()).clamp(-25, 25);
+    }
+    double bearing = Geolocator.bearingBetween(_latActual, _lngActual, greenCenterLat, greenCenterLng);
+    if (bearing < 0) bearing += 360;
+
+    if (mounted) {
+      setState(() {
+        _playsLike = _distCenter + altYards + _ajusteClimaYardas(_distCenter, bearing);
+        if (_playsLike < 0) _playsLike = 0;
+        _isLoadingLocation = false;
+      });
+    }
+    _actualizarLiveActivity(); // ✨ INYECTADO: refresca la Live Activity (con su propio throttle)
+    _recalcularEstrategiaTiro();
+    _actualizarLineasTiro();
+
+    // ✨ INYECTADO: re-encuadre automático mientras el jugador camina, para
+    // que bandera y posición sigan siempre visibles sin tocar la pantalla
+    // (pensado para jugar con guante o lluvia). Se repite solo si el jugador
+    // se movió lo suficiente (>10m) o pasó tiempo mínimo (4s), para no pelear
+    // con gestos manuales del usuario ni gastar batería recalculando cámara
+    // en cada actualización GPS.
+    if (!_modoBrujula3D && mapController != null) {
+      final ahora = DateTime.now();
+      final movioSuficiente = _ultimaPosCentrada == null ||
+          Geolocator.distanceBetween(
+                _ultimaPosCentrada!.latitude,
+                _ultimaPosCentrada!.longitude,
+                _latActual,
+                _lngActual,
+              ) > 10;
+      final pasoTiempoMinimo = ahora.difference(_ultimoCentrado).inSeconds >= 4;
+      if (movioSuficiente && pasoTiempoMinimo) {
+        _centrarCamaraHaciaGreen(position);
+      }
+    }
+  }
+
+  // ✨ INYECTADO: Escuchador del GPS en segundo plano (Camina y se actualiza solo)
+  Future<void> _iniciarGpsContinuo() async {
+    // ✨ FIX: la Live Activity se quedaba pegada en el primer hoyo/distancia
+    // porque, sin permiso "Siempre", iOS congela el GPS continuo en cuanto
+    // se bloquea el teléfono o se cambia de app — entonces nunca se vuelve a
+    // llamar _actualizarLiveActivity(). Si el permiso actual es "Mientras se
+    // usa", le pedimos a iOS el upgrade a "Siempre" (usa la key
+    // NSLocationAlwaysAndWhenInUseUsageDescription que ya está en Info.plist).
+    try {
+      final actual = await Geolocator.checkPermission();
+      if (actual == LocationPermission.whileInUse) {
+        await Geolocator.requestPermission();
+      }
+    } catch (_) {
+      // Si el upgrade falla seguimos igual: el GPS funciona en primer plano,
+      // solo no se actualizará la Live Activity con la pantalla bloqueada.
+    }
+
+    // ✨ AJUSTE: distanceFilter subido de 2m a 4m — la mitad de actualizaciones
+    // del chip GPS sin perder precisión real para yardas de golf, ahorra batería.
+    // ✨ FIX: en iOS hace falta AppleSettings (no el LocationSettings genérico)
+    // para que el GPS siga entregando posiciones con la app en segundo plano.
+    final LocationSettings locationSettings = Platform.isIOS
+        ? AppleSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 4,
+            activityType: ActivityType.fitness,
+            pauseLocationUpdatesAutomatically: false,
+            showBackgroundLocationIndicator: true,
+            allowBackgroundLocationUpdates: true,
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 4,
+          );
+
+    _positionStreamSubscription = Geolocator.getPositionStream(locationSettings: locationSettings)
+        .listen((Position position) {
+      _currentPosition = position;
+      _recalcularDistanciasTotales(position);
+    });
+  }
+
+  // ✨ INYECTADO: cambia de hoyo sin salir de la pantalla de GPS. Reutiliza
+  // la posición GPS que ya viene fluyendo por _iniciarGpsContinuo (no abre
+  // un segundo stream); si todavía no hay posición, pide una sola lectura.
+  void _cambiarHoyo(int delta) {
+    final total = widget.totalHoyos;
+    if (total <= 0) return;
+    // ✨ INYECTADO (#31): da la vuelta entre el primer y el último hoyo en
+    // vez de detenerse — como la ronda puede arrancar en cualquier hoyo (no
+    // siempre en el 1), del 18 hay que poder seguir al 1, y viceversa.
+    int nuevoHoyo = _currentHoleNumber + delta;
+    if (nuevoHoyo < 1) nuevoHoyo = total;
+    if (nuevoHoyo > total) nuevoHoyo = 1;
+    if (nuevoHoyo == _currentHoleNumber) return;
+
+    setState(() {
+      _currentHoleNumber = nuevoHoyo;
+      _currentHoleData = (widget.topografiaCancha?[nuevoHoyo] as Map<String, dynamic>?) ?? {
+        'hole_number': nuevoHoyo,
+        'green_lat': 13.6215,
+        'green_lng': -89.2842,
+      };
+      _puntoObjetivo = null;
+      _markers.removeWhere((m) => m.markerId.value == 'target_point');
+      _miGolpesPendiente = null; // se recalcula desde los datos del hoyo nuevo
+      if (_currentPosition == null) _isLoadingLocation = true;
+      _inicioHoyo = DateTime.now(); // ✨ INYECTADO: reinicia el cronómetro del hoyo
+    });
+
+    _procesarDatosDelHoyo();
+    _actualizarLineasTiro();
+
+    if (_currentPosition != null) {
+      _recalcularDistanciasTotales(_currentPosition!);
+      if (!_modoBrujula3D) _centrarCamaraHaciaGreen(_currentPosition!);
+    } else {
+      Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation).then((pos) {
+        if (!mounted) return;
+        _currentPosition = pos;
+        _recalcularDistanciasTotales(pos);
+        if (!_modoBrujula3D) _centrarCamaraHaciaGreen(pos);
+      }).catchError((_) {
+        if (mounted) setState(() => _isLoadingLocation = false);
+      });
+    }
+  }
+
+  // ✨ INYECTADO: obtiene el registro de golpes del hoyo actual para un
+  // jugador dado (mismo objeto que usa la tarjeta de score, por eso al
+  // guardar se refleja también ahí sin pedir nada al servidor de nuevo).
+  Map<String, dynamic> _holeScoreDataPara(dynamic player) {
+    final holes = (player['holes'] as List?) ?? [];
+    return holes.cast<Map<String, dynamic>>().firstWhere(
+          (h) => h['hole'] == _currentHoleNumber,
+          orElse: () => {'hole': _currentHoleNumber, 'par': 4},
+        );
+  }
+
+  // ✨ INYECTADO: total de golpes y diferencia vs. par acumulados hasta
+  // ahora, de quien tiene el celular en la mano (currentUserId). Si no se
+  // pasó currentUserId (pantalla abierta sin ronda activa) o no hay datos
+  // todavía, no se muestra nada.
+  Map<String, int>? _miTotal() {
+    final yo = _miJugador();
+    if (yo == null) return null;
+    final holes = (yo['holes'] as List?) ?? [];
+    int total = 0, par = 0, jugados = 0;
+    for (final h in holes) {
+      if (h['strokes'] != null) {
+        total += (h['strokes'] as num).toInt();
+        par += (h['par'] as num?)?.toInt() ?? 4;
+        jugados++;
+      }
+    }
+    if (jugados == 0) return null;
+    return {'total': total, 'vsPar': total - par, 'jugados': jugados};
+  }
+
+  // ✨ INYECTADO: encuentra al jugador que tiene el celular en la mano
+  // (currentUserId) dentro de _playersData — usado por _miTotal() y por la
+  // cajita de anotación individual (#33).
+  dynamic _miJugador() {
+    if (_playersData == null || widget.currentUserId == null) return null;
+    return _playersData!.cast<dynamic>().firstWhere(
+          (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+          orElse: () => null,
+        );
+  }
+
+  // ✨ INYECTADO: anotar golpes del jugador para el hoyo actual sin salir
+  // del GPS. Misma mecánica visual que el diálogo de la tarjeta de score.
+  void _mostrarDialogoGolpesGps(dynamic player, Map<String, dynamic> holeData) {
+    if (widget.tarjetaYaFirmada) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('🔒 Ya firmaste tu tarjeta — no se puede modificar'), duration: Duration(seconds: 2)),
+      );
+      return;
+    }
+    final int par = (holeData['par'] as num?)?.toInt() ?? 4;
+    bool hasScore = holeData['strokes'] != null;
+
+    void guardarYCerrar(BuildContext ctx, int? strokes) {
+      Navigator.pop(ctx);
+      widget.onGuardarGolpe?.call(player, holeData, strokes);
+      if (mounted) setState(() {});
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        // ✨ MENOS CLICS: en vez de +/- y luego GUARDAR (varios taps según
+        // qué tan lejos del par quedó el hoyo), un solo tap en el resultado
+        // guarda y cierra de inmediato. "Otro" abre el stepper de toda la
+        // vida solo para los casos raros fuera de este rango.
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text('Hoyo ${holeData['hole'] ?? _currentHoleNumber} - Par $par', textAlign: TextAlign.center),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(player['name']?.toString() ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+              const SizedBox(height: 16),
+              _gridDeResultados(par, (strokes) => guardarYCerrar(context, strokes)),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => _mostrarStepperManual(context, holeData, par, guardarYCerrar),
+                child: const Text('Otro número...', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          actionsAlignment: hasScore ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
+          actions: [
+            if (hasScore)
+              IconButton(
+                icon: const Icon(Icons.delete, color: Colors.red),
+                onPressed: () => guardarYCerrar(context, null),
+              ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+          ],
+        );
+      },
+    );
+  }
+
+  // ✨ INYECTADO: cuadrícula de resultados de 1 tap (de Águila a +4 sobre
+  // par), usada por _mostrarDialogoGolpesGps. Cada botón guarda y cierra de
+  // inmediato — ya no hace falta un botón "GUARDAR" aparte.
+  static const Map<int, String> _kTerminoPorDiferencia = {
+    -3: 'Albatros', -2: 'Águila', -1: 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Doble',
+  };
+
+  Widget _gridDeResultados(int par, void Function(int strokes) onPick) {
+    final diffs = [-2, -1, 0, 1, 2, 3, 4];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: WrapAlignment.center,
+      children: diffs.map((d) {
+        final strokes = par + d;
+        if (strokes < 1) return const SizedBox.shrink();
+        final termino = _kTerminoPorDiferencia[d] ?? (d > 0 ? '+$d' : '');
+        final esPar = d == 0;
+        return InkWell(
+          onTap: () => onPick(strokes),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 64, height: 56,
+            decoration: BoxDecoration(
+              color: esPar ? const Color(0xFF1B5E20) : const Color(0xFF1B5E20).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF1B5E20).withValues(alpha: 0.3)),
+            ),
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('$strokes', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: esPar ? Colors.white : const Color(0xFF1B5E20))),
+                if (termino.isNotEmpty)
+                  Text(termino, style: TextStyle(fontSize: 9, color: esPar ? Colors.white70 : Colors.black54)),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  // Fallback con el stepper clásico, por si el hoyo de verdad fue una
+  // tragedia que no entra en la cuadrícula de arriba (par + 5 o más).
+  void _mostrarStepperManual(BuildContext contextPadre, Map<String, dynamic> holeData, int par, void Function(BuildContext, int?) guardar) {
+    Navigator.pop(contextPadre);
+    int currentStrokes = holeData['strokes'] ?? par;
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Text('Hoyo ${holeData['hole']} - Par $par', textAlign: TextAlign.center),
+              content: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(icon: const Icon(Icons.remove_circle, size: 40, color: Colors.orange), onPressed: () => setModalState(() { if (currentStrokes > 1) currentStrokes--; })),
+                const SizedBox(width: 20),
+                Text('$currentStrokes', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 20),
+                IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF1B5E20)), onPressed: () => setModalState(() { currentStrokes++; })),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
+                  onPressed: () => guardar(context, currentStrokes),
+                  child: const Text('GUARDAR'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ✨ INYECTADO: lista desplegable con todos los jugadores del grupo para
+  // anotar el golpe del hoyo actual — reemplaza la franja horizontal de
+  // fichas (no entraban cómodamente los 4 jugadores). Lista vertical, así
+  // que da igual cuántos jugadores haya en el grupo.
+  // ✨ REDISEÑADO: antes esta lista solo mostraba el estado de cada jugador
+  // y, al tocarlo, abría un SEGUNDO diálogo (_mostrarDialogoGolpesGps) para
+  // recién ahí elegir los golpes. El usuario pidió ahorrarse ese click: que
+  // el +/- esté directo en esta misma lista, con un solo "Aceptar" abajo que
+  // guarda a todos los jugadores de una vez.
+  void _mostrarListaAnotarGolpes() {
+    if (_playersData == null || _playersData!.isEmpty) return;
+
+    // Estado local: golpes por jugador (clave = user_id, o el índice si no
+    // hay user_id). Si el jugador ya tiene anotado, arrancamos en ese valor;
+    // si no, arrancamos en el par del hoyo (como pidió el usuario).
+    final Map<dynamic, int> golpesPorJugador = {};
+    final Map<dynamic, dynamic> holeDataPorJugador = {};
+    // ✨ INYECTADO (#33): jugadores cuyo +/- el usuario realmente tocó en
+    // esta sesión del diálogo. Antes, al tocar ACEPTAR se guardaba a TODOS
+    // los jugadores aunque nadie hubiera ajustado su valor — si alguien no
+    // tenía score todavía, quedaba "anotado" en par sin que nadie lo
+    // confirmara. Ahora solo se guarda a quien se tocó (o a quien ya tenía
+    // un score de antes, que es simplemente reconfirmar lo mismo).
+    final Set<dynamic> tocados = {};
+    for (final p in _playersData!) {
+      final key = p['user_id'] ?? p['name'] ?? p;
+      final holeScore = _holeScoreDataPara(p);
+      holeDataPorJugador[key] = holeScore;
+      final strokesActuales = holeScore['strokes'] as int?;
+      final par = (holeScore['par'] as num?)?.toInt() ?? 4;
+      golpesPorJugador[key] = strokesActuales ?? par;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Text('📝 Hoyo $_currentHoleNumber — Anotar golpes', textAlign: TextAlign.center),
+              content: SizedBox(
+                width: 320,
+                child: ListView(
+                  shrinkWrap: true,
+                  children: _playersData!.map((p) {
+                    final key = p['user_id'] ?? p['name'] ?? p;
+                    final holeScore = _holeScoreDataPara(p);
+                    final tieneScore = holeScore['strokes'] != null;
+                    final golpes = golpesPorJugador[key]!;
+                    // ✨ INYECTADO (#33): si ya tiene score guardado (de antes
+                    // o porque alguien lo tocó recién en este diálogo), el
+                    // círculo se ve en verde (su número real); si todavía no
+                    // anotó, se ve en gris (es solo el par por defecto, nadie
+                    // lo confirmó) — así se distingue de un vistazo quién ya
+                    // anotó de verdad y a quién le falta.
+                    final confirmado = tieneScore || tocados.contains(key);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text(confirmado ? 'Anotado' : 'Sin anotar', style: TextStyle(fontSize: 11, color: confirmado ? const Color(0xFF1B5E20) : Colors.grey)),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline),
+                            color: const Color(0xFF1B5E20),
+                            onPressed: golpes > 1
+                                ? () => setModalState(() { golpesPorJugador[key] = golpes - 1; tocados.add(key); })
+                                : null,
+                          ),
+                          Container(
+                            width: 36, height: 36,
+                            decoration: BoxDecoration(
+                              color: confirmado ? const Color(0xFF1B5E20) : Colors.grey.shade400,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '$golpes',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline),
+                            color: const Color(0xFF1B5E20),
+                            onPressed: golpes < 15
+                                ? () => setModalState(() { golpesPorJugador[key] = golpes + 1; tocados.add(key); })
+                                : null,
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    for (final p in _playersData!) {
+                      final key = p['user_id'] ?? p['name'] ?? p;
+                      final yaTenia = holeDataPorJugador[key]['strokes'] != null;
+                      // ✨ INYECTADO (#33): solo guardamos a quien se tocó en
+                      // este diálogo o ya tenía un score de antes — a quien
+                      // nadie tocó y no tenía nada, NO se le "regala" el par.
+                      if (tocados.contains(key) || yaTenia) {
+                        widget.onGuardarGolpe?.call(p, holeDataPorJugador[key], golpesPorJugador[key]);
+                      }
+                    }
+                    if (mounted) setState(() {});
+                    _actualizarLiveActivity(); // ✨ INYECTADO: el total/vs.par cambió
+                    _cambiarHoyo(1); // ✨ INYECTADO (#31): auto-avance al aceptar
+                  },
+                  child: const Text('ACEPTAR'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ✨ INYECTADO (#33): golpes a mostrar en la cajita de anotación individual
+  // — si el jugador ya tocó +/- en este hoyo, ese valor pendiente; si no,
+  // su score ya guardado (si tiene) o el par del hoyo.
+  int _miGolpesActuales(Map<String, dynamic> holeScore, int par) {
+    return _miGolpesPendiente ?? (holeScore['strokes'] as int?) ?? par;
+  }
+
+  // ✨ INYECTADO (#33): "modelo mixto" — cajita compacta arriba a la
+  // izquierda (junto a "X/Y anotados") para que cada jugador anote SU
+  // PROPIO score del hoyo actual sin abrir la lista completa de todo el
+  // grupo. El +/- es solo local hasta tocar la flecha: ahí se guarda (solo
+  // su propio score, no toca a nadie más) y se avanza automáticamente al
+  // siguiente hoyo (#31). Si quiere anotar a los demás, sigue pudiendo usar
+  // la tarjeta completa (el botón 📝 / la insignia "X/Y anotados").
+  Widget _cajitaAnotacionIndividual() {
+    final yo = _miJugador();
+    if (yo == null || widget.tarjetaYaFirmada) return const SizedBox.shrink();
+    final holeScore = _holeScoreDataPara(yo);
+    final par = (holeScore['par'] as num?)?.toInt() ?? 4;
+    final golpes = _miGolpesActuales(holeScore, par);
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(padding: EdgeInsets.only(left: 6, right: 2), child: Text('Tú:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold))),
+          IconButton(
+            icon: const Icon(Icons.remove_circle_outline, size: 18),
+            color: Colors.white,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            onPressed: golpes > 1 ? () => setState(() => _miGolpesPendiente = golpes - 1) : null,
+          ),
+          Text('$golpes', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          IconButton(
+            icon: const Icon(Icons.add_circle_outline, size: 18),
+            color: Colors.white,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            onPressed: golpes < 15 ? () => setState(() => _miGolpesPendiente = golpes + 1) : null,
+          ),
+          IconButton(
+            icon: const Icon(Icons.arrow_circle_right, size: 22),
+            color: Colors.greenAccent,
+            tooltip: 'Guardar y siguiente hoyo',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: () {
+              widget.onGuardarGolpe?.call(yo, holeScore, golpes);
+              if (mounted) setState(() => _miGolpesPendiente = null);
+              _actualizarLiveActivity();
+              _cambiarHoyo(1); // ✨ INYECTADO (#31): auto-avance al guardar
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ✨ INYECTADO: Match Play (1v1) + Apuestas Nassau (Front 9 / Back 9 /
+  // Total 18). Permite a cualquier jugador del grupo (sin pasar por el
+  // admin web) cambiar el modo de juego, armar parejas con los jugadores
+  // de este horario y ver el resultado en vivo — se recalcula siempre del
+  // lado del backend a partir de los golpes ya anotados.
+  void _mostrarDialogoMatchPlayApuestas() {
+    final teeTimeId = widget.teeTimeId;
+    if (teeTimeId == null) return;
+
+    String gameMode = 'stroke';
+    List<dynamic> matchData = [];
+    bool cargando = true;
+    bool cargaIniciada = false;
+    // ✨ INYECTADO: una vez que la ronda arrancó (locked_at en el backend),
+    // el modo de juego, las parejas y las apuestas quedan fijos — esta
+    // pantalla pasa a ser de solo lectura para esa configuración. El armado
+    // ahora se hace antes, desde "Mis Reservas".
+    bool locked = false;
+    String? error;
+    int? selA, selB;
+    final montoFrontCtrl = TextEditingController();
+    final montoBackCtrl = TextEditingController();
+    final montoTotalCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future<void> cargar() async {
+              setModalState(() => cargando = true);
+              try {
+                final res = await http
+                    .get(Uri.parse('$_kApiBaseCarrito/match-play/$teeTimeId'))
+                    .timeout(const Duration(seconds: 10));
+                final data = json.decode(res.body);
+                if (data['success'] == true) {
+                  setModalState(() {
+                    gameMode = data['game_mode']?.toString() ?? 'stroke';
+                    matchData = data['data'] ?? [];
+                    locked = data['locked'] == true;
+                    cargando = false;
+                    error = null;
+                  });
+                } else {
+                  setModalState(() { error = data['error']?.toString() ?? 'Error.'; cargando = false; });
+                }
+              } catch (e) {
+                setModalState(() { error = 'No se pudo cargar.'; cargando = false; });
+              }
+            }
+
+            if (!cargaIniciada) {
+              cargaIniciada = true;
+              Future.microtask(cargar);
+            }
+
+            final jugadoresUsados = <int>{};
+            for (final pj in matchData) {
+              final a = pj['jugador_a']?['booking_id'];
+              final b = pj['jugador_b']?['booking_id'];
+              if (a != null) jugadoresUsados.add((a as num).toInt());
+              if (b != null) jugadoresUsados.add((b as num).toInt());
+            }
+            final disponibles = (_playersData ?? [])
+                .where((p) => !jugadoresUsados.contains((p['booking_id'] as num?)?.toInt()))
+                .toList();
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('⚔️ Match Play / Apuestas', textAlign: TextAlign.center),
+              content: SizedBox(
+                width: 320,
+                child: cargando
+                    ? const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()))
+                    : SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (error != null)
+                              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+                            if (locked)
+                              // ✨ INYECTADO: ronda ya en juego — el modo se
+                              // configuró antes, desde Mis Reservas, y ya no
+                              // se puede tocar acá.
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                margin: const EdgeInsets.only(bottom: 8),
+                                decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(Icons.lock, size: 14, color: Colors.grey),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Modo: ${gameMode == 'match_play' ? 'Match Play' : 'Stroke Play'} (bloqueado, la ronda ya está en juego)',
+                                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Row(
+                                children: [
+                                  const Text('Modo:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                  const SizedBox(width: 10),
+                                  ChoiceChip(
+                                    label: const Text('Stroke Play'),
+                                    selected: gameMode == 'stroke',
+                                    onSelected: (_) async {
+                                      await http.put(Uri.parse('$_kApiBaseCarrito/admin/tee-times/$teeTimeId'),
+                                          headers: {'Content-Type': 'application/json'}, body: json.encode({'game_mode': 'stroke'}));
+                                      await cargar();
+                                    },
+                                  ),
+                                  const SizedBox(width: 6),
+                                  ChoiceChip(
+                                    label: const Text('Match Play'),
+                                    selected: gameMode == 'match_play',
+                                    onSelected: (_) async {
+                                      await http.put(Uri.parse('$_kApiBaseCarrito/admin/tee-times/$teeTimeId'),
+                                          headers: {'Content-Type': 'application/json'}, body: json.encode({'game_mode': 'match_play'}));
+                                      await cargar();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            const SizedBox(height: 12),
+                            ...matchData.map<Widget>((pj) => _filaPareja(pj, gameMode, teeTimeId, cargar, locked)),
+                            if (matchData.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                child: Text(
+                                  locked
+                                      ? 'Esta ronda ya está en juego y no se armaron parejas antes de empezar.'
+                                      : 'Todavía no hay parejas armadas en este grupo.',
+                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ),
+                            const Divider(),
+                            // ✨ INYECTADO: armar parejas/apuestas nuevas ya no se hace
+                            // desde acá una vez que la ronda está en juego — eso se
+                            // configura antes, desde Mis Reservas.
+                            if (!locked && disponibles.length >= 2) ...[
+                              const Text('Armar pareja nueva', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 6),
+                              Row(children: [
+                                Expanded(
+                                  child: DropdownButton<int>(
+                                    isExpanded: true,
+                                    value: selA,
+                                    hint: const Text('Jugador A', style: TextStyle(fontSize: 12)),
+                                    items: disponibles
+                                        .map((p) => DropdownMenuItem(
+                                              value: (p['booking_id'] as num).toInt(),
+                                              child: Text(p['name']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
+                                            ))
+                                        .toList(),
+                                    onChanged: (v) => setModalState(() => selA = v),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: DropdownButton<int>(
+                                    isExpanded: true,
+                                    value: selB,
+                                    hint: const Text('Jugador B', style: TextStyle(fontSize: 12)),
+                                    items: disponibles
+                                        .where((p) => (p['booking_id'] as num).toInt() != selA)
+                                        .map((p) => DropdownMenuItem(
+                                              value: (p['booking_id'] as num).toInt(),
+                                              child: Text(p['name']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
+                                            ))
+                                        .toList(),
+                                    onChanged: (v) => setModalState(() => selB = v),
+                                  ),
+                                ),
+                              ]),
+                              const SizedBox(height: 8),
+                              const Text('Apuesta Nassau (opcional, \$ por jugador):', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                              const SizedBox(height: 4),
+                              Row(children: [
+                                Expanded(child: TextField(controller: montoFrontCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Front', isDense: true))),
+                                const SizedBox(width: 6),
+                                Expanded(child: TextField(controller: montoBackCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Back', isDense: true))),
+                                const SizedBox(width: 6),
+                                Expanded(child: TextField(controller: montoTotalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total', isDense: true))),
+                              ]),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
+                                  onPressed: (selA != null && selB != null)
+                                      ? () async {
+                                          final res = await http.post(
+                                            Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/parejas'),
+                                            headers: {'Content-Type': 'application/json'},
+                                            body: json.encode({'booking_id_a': selA, 'booking_id_b': selB}),
+                                          );
+                                          final data = json.decode(res.body);
+                                          if (data['success'] == true) {
+                                            final montoF = double.tryParse(montoFrontCtrl.text) ?? 0;
+                                            final montoB = double.tryParse(montoBackCtrl.text) ?? 0;
+                                            final montoT = double.tryParse(montoTotalCtrl.text) ?? 0;
+                                            if (montoF > 0 || montoB > 0 || montoT > 0) {
+                                              await http.put(
+                                                Uri.parse('$_kApiBaseCarrito/parejas/${data['pareja_id']}/apuesta'),
+                                                headers: {'Content-Type': 'application/json'},
+                                                body: json.encode({'monto_front': montoF, 'monto_back': montoB, 'monto_total': montoT}),
+                                              );
+                                            }
+                                            selA = null; selB = null;
+                                            montoFrontCtrl.clear(); montoBackCtrl.clear(); montoTotalCtrl.clear();
+                                            await cargar();
+                                          } else if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['error']?.toString() ?? 'No se pudo crear la pareja.')));
+                                          }
+                                        }
+                                      : null,
+                                  child: const Text('+ Crear pareja'),
+                                ),
+                              ),
+                            ] else if (matchData.isNotEmpty)
+                              const Text('Todos los jugadores ya tienen pareja asignada.', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
+                        ),
+                      ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // Fila de resultado de una pareja (match play y/o apuesta Nassau).
+  Widget _filaPareja(dynamic pj, String gameMode, int teeTimeId, Future<void> Function() recargar, bool locked) {
+    final nombreA = pj['jugador_a']?['nombre']?.toString() ?? 'A';
+    final nombreB = pj['jugador_b']?['nombre']?.toString() ?? 'B';
+    final match = pj['match'];
+    final apuesta = pj['apuesta'];
+
+    String etiquetaGanador(String? g) {
+      if (g == null) return 'pendiente';
+      if (g == 'empate') return 'empate';
+      return g == 'a' ? nombreA.split(' ').first : nombreB.split(' ').first;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: Text('$nombreA  vs  $nombreB', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+              // ✨ INYECTADO: con la ronda en juego ya no se puede deshacer
+              // una pareja desde acá — quedó fija desde Mis Reservas.
+              if (!locked)
+                GestureDetector(
+                  onTap: () async {
+                    await http.delete(Uri.parse('$_kApiBaseCarrito/parejas/${pj['pareja_id']}'));
+                    await recargar();
+                  },
+                  child: const Icon(Icons.close, color: Colors.redAccent, size: 16),
+                ),
+            ],
+          ),
+          if (gameMode == 'match_play' && match != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(match['status']?.toString() ?? '', style: const TextStyle(color: Color(0xFF1B5E20), fontSize: 11, fontWeight: FontWeight.bold)),
+            ),
+          if (apuesta != null) ...[
+            const SizedBox(height: 4),
+            Text('Front \$${apuesta['front']['monto']}: ${etiquetaGanador(apuesta['front']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+            Text('Back \$${apuesta['back']['monto']}: ${etiquetaGanador(apuesta['back']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+            Text('Total \$${apuesta['total']['monto']}: ${etiquetaGanador(apuesta['total']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ✨ INYECTADO: Medal Play / Skins — apuestas grupales configuradas antes
+  // desde Mis Reservas. Se resuelven solas a partir de los golpes ya
+  // anotados; este diálogo solo las muestra de lectura. (Wolf y Bingo Bango
+  // Bongo se quitaron de la app: requerían marcar a mano una decisión/evento
+  // por hoyo y si nadie lo hacía el resultado quedaba vacío/confuso.)
+  void _mostrarDialogoApuestasGrupales() {
+    final teeTimeId = widget.teeTimeId;
+    if (teeTimeId == null) return;
+
+    List<dynamic> activas = [];
+    bool cargando = true;
+    bool cargaIniciada = false;
+    String? error;
+    Map<String, dynamic>? medalData;
+    Map<String, dynamic>? skinsData;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future<void> cargar() async {
+              setModalState(() => cargando = true);
+              try {
+                final resConfig = await http
+                    .get(Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/apuestas-grupo'))
+                    .timeout(const Duration(seconds: 10));
+                final dataConfig = json.decode(resConfig.body);
+                if (dataConfig['success'] != true) {
+                  setModalState(() { error = dataConfig['error']?.toString() ?? 'Error.'; cargando = false; });
+                  return;
+                }
+                final nuevasActivas = dataConfig['data'] ?? [];
+                final tipos = (nuevasActivas as List).map((a) => a['tipo'].toString()).toSet();
+
+                Map<String, dynamic>? nuevoMedal, nuevoSkins;
+                if (tipos.contains('medal')) {
+                  final r = await http.get(Uri.parse('$_kApiBaseCarrito/apuestas-grupo/$teeTimeId/medal')).timeout(const Duration(seconds: 10));
+                  nuevoMedal = json.decode(r.body);
+                }
+                if (tipos.contains('skins')) {
+                  final r = await http.get(Uri.parse('$_kApiBaseCarrito/apuestas-grupo/$teeTimeId/skins')).timeout(const Duration(seconds: 10));
+                  nuevoSkins = json.decode(r.body);
+                }
+                setModalState(() {
+                  activas = nuevasActivas;
+                  medalData = nuevoMedal; skinsData = nuevoSkins;
+                  cargando = false; error = null;
+                });
+              } catch (e) {
+                setModalState(() { error = 'No se pudo cargar.'; cargando = false; });
+              }
+            }
+
+            if (!cargaIniciada) {
+              cargaIniciada = true;
+              Future.microtask(cargar);
+            }
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('🎲 Apuestas Grupales', textAlign: TextAlign.center),
+              content: SizedBox(
+                width: 320,
+                child: cargando
+                    ? const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()))
+                    : SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (error != null)
+                              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+                            if (activas.isEmpty && error == null)
+                              const Text('No se configuró ninguna apuesta grupal para este horario.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+
+                            // --- MEDAL PLAY: solo lectura, se resuelve con los golpes anotados ---
+                            if (medalData != null) ...[
+                              const Text('🏅 Medal Play', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
+                              ...((medalData!['data'] as List?) ?? []).map<Widget>((j) => Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 1),
+                                    child: Text(
+                                      '${j['name']}: neto ${j['total_net']} (${j['hoyos_jugados']}/18)${j['ganador'] == true ? ' 🏆' : ''}',
+                                      style: TextStyle(fontSize: 11, fontWeight: j['ganador'] == true ? FontWeight.bold : FontWeight.normal),
+                                    ),
+                                  )),
+                              const SizedBox(height: 8),
+                            ],
+
+                            // --- SKINS: solo lectura, se resuelve con los golpes anotados ---
+                            if (skinsData != null) ...[
+                              const Text('⛳ Skins', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
+                              ...((skinsData!['data'] as List?) ?? []).map<Widget>((j) => Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 1),
+                                    child: Text('${j['name']}: ${j['skins']} skins (\$${j['monto']})', style: const TextStyle(fontSize: 11)),
+                                  )),
+                            ],
+                          ],
+                        ),
+                      ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildDistancia(String titulo, int yardas, Color color) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(titulo, style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
+        Text('$yardas', style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.bold, height: 1.1)),
+      ],
+    );
+  }
+
+  // ✨ INYECTADO: cronómetro chiquito y simbólico — un icono de reloj y el
+  // número de minutos, sin ninguna otra etiqueta. Se usa dos veces: uno a la
+  // izquierda del cuadro de clima/brisa (minutos del hoyo actual) y otro a
+  // la derecha (minutos de toda la partida).
+  Widget _miniCronometro(IconData icono, int minutos) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icono, color: Colors.white70, size: 13),
+          const SizedBox(width: 3),
+          Text('$minutos', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    double windRotation = (_windDirectionDeg - _heading + 180) * (math.pi / 180);
+    // ✨ INYECTADO: ya no hay AppBar (tapaba y bloqueaba los toques sobre las
+    // fichas de jugadores). Usamos el inset de la barra de estado/notch para
+    // ubicar el botón de volver y las fichas sin que el iPhone las recorte.
+    final double topSafe = MediaQuery.of(context).padding.top;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          GoogleMap(
+            mapType: MapType.satellite, 
+            initialCameraPosition: CameraPosition(target: LatLng(greenCenterLat, greenCenterLng), zoom: 17.5),
+            myLocationEnabled: true, 
+            myLocationButtonEnabled: false,
+            compassEnabled: false,
+            tiltGesturesEnabled: true,
+            markers: _markers, 
+            polylines: _polylines, 
+            onMapCreated: (controller) {
+              mapController = controller;
+              // Si la posición ya llegó antes de que el mapa terminara de
+              // crearse, encuadramos de inmediato (bandera arriba, jugador abajo).
+              if (_currentPosition != null && !_modoBrujula3D) {
+                _centrarCamaraHaciaGreen(_currentPosition!);
+              }
+            },
+            onTap: _onMapTapped,
+          ),
+
+          // ✨ INYECTADO: botón de volver — ya no existe el AppBar, así que se
+          // pone como botón flotante propio, respetando el notch/Dynamic Island.
+          Positioned(
+            top: topSafe + 6, left: 8,
+            child: CircleAvatar(
+              backgroundColor: Colors.black.withValues(alpha: 0.6),
+              child: IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+                onPressed: () => Navigator.maybePop(context),
+              ),
+            ),
+          ),
+
+          // ✨ INYECTADO: indicador compacto de progreso del hoyo — antes había
+          // una franja horizontal con la ficha de cada jugador, pero con 4
+          // jugadores no entraban todas las fichas cómodamente. Ahora es solo
+          // un resumen ("X/Y anotados") y la anotación se hace desde el botón
+          // 📝 de la columna derecha, que abre una lista vertical con todos
+          // los jugadores (sin límite de cuántos entren).
+          // ✨ REDISEÑADO (#33): antes acá solo vivía la insignia "X/Y
+          // anotados" y, separado más abajo, el total de golpes. Ahora se
+          // agrupan en una sola columna junto con la nueva cajita de
+          // anotación individual (modelo mixto): tocar la insignia sigue
+          // abriendo la lista completa de todo el grupo; la cajita de abajo
+          // anota SOLO el golpe propio del hoyo actual.
+          if (_playersData != null && _playersData!.isNotEmpty)
+            Positioned(
+              top: topSafe + 6, left: 56, right: 90,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // ✨ ELIMINADO: cajita "📝 X/Y anotados" — se quitó a
+                  // petición del usuario. La lista completa de jugadores
+                  // sigue disponible desde el botón 📝 de la columna derecha
+                  // (ver btn_anotar / _mostrarListaAnotarGolpes).
+                  _cajitaAnotacionIndividual(),
+                  // ✨ INYECTADO: total de golpes acumulado hasta ahora (y vs.
+                  // par), para no tener que salir del GPS y abrir la tarjeta
+                  // solo para ver cómo va el total.
+                  if (_miTotal() != null)
+                    Builder(builder: (context) {
+                      final t = _miTotal()!;
+                      final vsPar = t['vsPar']!;
+                      final vsParTexto = vsPar == 0 ? 'E' : (vsPar > 0 ? '+$vsPar' : '$vsPar');
+                      final color = vsPar > 0 ? Colors.redAccent : (vsPar < 0 ? Colors.greenAccent : Colors.white);
+                      return Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          'Total: ${t['total']} ($vsParTexto) — ${t['jugados']} hoyos',
+                          style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+
+          Positioned(
+            right: 15, top: 100,
+            child: Column(
+              children: [
+                FloatingActionButton(
+                  mini: true, heroTag: "btn_3d", 
+                  backgroundColor: _modoBrujula3D ? Colors.blueAccent : Colors.black87,
+                  child: Icon(Icons.explore, color: _modoBrujula3D ? Colors.white : Colors.white70),
+                  onPressed: () {
+                    setState(() {
+                      _puntoObjetivo = null; 
+                      _actualizarLineasTiro();
+                      _modoBrujula3D = !_modoBrujula3D;
+                      
+                      if (_modoBrujula3D && _currentPosition != null && mapController != null) {
+                        mapController!.animateCamera(CameraUpdate.newCameraPosition(
+                          CameraPosition(target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude), bearing: _heading, tilt: 65, zoom: 19.5)
+                        ));
+                      } else if (_currentPosition != null) {
+                        _centrarCamaraHaciaGreen(_currentPosition!);
+                      }
+                    });
+                  },
+                ),
+                // ✨ INYECTADO: anotar golpes — abre la lista vertical de
+                // jugadores del grupo (ver _mostrarListaAnotarGolpes).
+                if (_playersData != null && _playersData!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  FloatingActionButton(
+                    mini: true, heroTag: "btn_anotar",
+                    backgroundColor: Colors.black87,
+                    onPressed: _mostrarListaAnotarGolpes,
+                    child: const Text('📝', style: TextStyle(fontSize: 18)),
+                  ),
+                ],
+                // ✨ INYECTADO: Match Play (1v1) + Apuestas Nassau (Front/Back/Total).
+                // Solo aparece si la pantalla tiene el tee_time_id del grupo —
+                // permite armar parejas y ver el resultado en vivo desde el
+                // celular, sin depender de que el admin lo haya configurado
+                // de antemano (sirve igual si es un twosome o foursome suelto).
+                if (widget.teeTimeId != null) ...[
+                  const SizedBox(height: 10),
+                  FloatingActionButton(
+                    mini: true, heroTag: "btn_match_play",
+                    backgroundColor: Colors.black87,
+                    onPressed: _mostrarDialogoMatchPlayApuestas,
+                    child: const Text('⚔️', style: TextStyle(fontSize: 18)),
+                  ),
+                  // ✨ INYECTADO: Medal Play / Skins — botón para ver el resultado
+                  // en vivo durante la ronda, espejo del que vive en Mis Reservas.
+                  const SizedBox(height: 10),
+                  FloatingActionButton(
+                    mini: true, heroTag: "btn_apuestas_grupales",
+                    backgroundColor: Colors.black87,
+                    onPressed: _mostrarDialogoApuestasGrupales,
+                    child: const Text('🎲', style: TextStyle(fontSize: 18)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          Positioned(
+            // ✨ INYECTADO (#34): en Android con navegación por botones (no
+            // gestos), el sistema reserva una franja inferior fija que antes
+            // no se tenía en cuenta acá — el panel de distancia quedaba
+            // parcialmente tapado por esos botones. Sumamos el inset inferior
+            // del sistema (0 en iPhone y en Android con gestos, >0 con los
+            // 3 botones clásicos) al margen fijo de 25.
+            bottom: 25 + MediaQuery.of(context).padding.bottom, left: 15, right: 15,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ✨ MOVIDO: cuadro de brisa/temperatura — antes flotaba arriba
+                // a la izquierda, ahora se ubica justo encima de la barra de
+                // hoyo/distancia, a petición del usuario.
+                // ✨ INYECTADO: flanqueado por los dos cronómetros simbólicos
+                // (izquierda = minutos del hoyo, derecha = minutos de la
+                // partida completa).
+                if (!_modoTorneo && !_isLoadingLocation)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    // ✨ INYECTADO: FittedBox para que en pantallas angostas
+                    // la fila completa (cronómetro + clima + cronómetro) se
+                    // achique en vez de desbordarse.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        _miniCronometro(Icons.timer_outlined, _minutosHoyo),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(15),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.thermostat, color: Colors.orangeAccent, size: 16),
+                              const SizedBox(width: 4),
+                              Text('${_temperatura.toStringAsFixed(1)}°C', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                              const SizedBox(width: 16),
+                              const Icon(Icons.air, color: Colors.lightBlueAccent, size: 16),
+                              const SizedBox(width: 4),
+                              Text('${_windSpeedMph.toStringAsFixed(1)} mph', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                              const SizedBox(width: 8),
+                              Transform.rotate(
+                                angle: windRotation,
+                                child: const Icon(Icons.arrow_upward, color: Colors.amberAccent, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniCronometro(Icons.schedule, _minutosRonda),
+                      ],
+                      ),
+                    ),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(40),
+                    border: Border.all(color: Colors.white24, width: 1),
+                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 5))]
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                  // ✨ INYECTADO: navegación de hoyo reubicada aquí (antes en el
+                  // AppBar de arriba, que tapaba los toques de las fichas de
+                  // jugadores). No reemplaza ninguna yardada, solo se agrega
+                  // como franja encima de FRENTE/CENTRO/FONDO.
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        // ✨ INYECTADO (#31): ya no se deshabilita en el hoyo 1
+                        // — con wraparound, "anterior" desde el 1 lleva al
+                        // último hoyo (útil si la ronda no arrancó en el 1).
+                        icon: const Icon(Icons.chevron_left),
+                        color: Colors.white,
+                        iconSize: 26,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Hoyo anterior',
+                        onPressed: () => _cambiarHoyo(-1),
+                      ),
+                      Text(
+                        'HOYO $_currentHoleNumber',
+                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1),
+                      ),
+                      IconButton(
+                        // ✨ INYECTADO (#31): igual del otro lado — del último
+                        // hoyo, "siguiente" da la vuelta al primero.
+                        icon: const Icon(Icons.chevron_right),
+                        color: Colors.white,
+                        iconSize: 26,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Siguiente hoyo',
+                        onPressed: () => _cambiarHoyo(1),
+                      ),
+                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Divider(color: Colors.white24, height: 1),
+                  ),
+                  _isLoadingLocation
+                    ? const SizedBox(height: 40, child: Center(child: CircularProgressIndicator(color: Colors.greenAccent, strokeWidth: 2)))
+                    : _puntoObjetivo != null
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildDistancia('TÚ AL PUNTO', _modoTorneo ? _distanciaAlObjetivo : _distTargetPlaysLike, Colors.white),
+                            IconButton(icon: const Icon(Icons.cancel, color: Colors.white54), onPressed: () => setState(() { _puntoObjetivo = null; _actualizarLineasTiro(); })),
+                            _buildDistancia('PUNTO A GREEN', _distanciaObjetivoAlGreen, Colors.amberAccent),
+                          ],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildDistancia('FRENTE', _distFront, Colors.redAccent),
+                            Container(width: 1, height: 30, color: Colors.white24),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('CENTRO', style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 2)),
+                                Text(
+                                  _modoTorneo ? '$_distCenter' : '$_playsLike',
+                                  style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold, height: 1.0)
+                                ),
+                                if (!_modoTorneo)
+                                  Text('Línea Recta: $_distCenter', style: const TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                            Container(width: 1, height: 30, color: Colors.white24),
+                            _buildDistancia('FONDO', _distBack, Colors.lightBlueAccent),
+                          ],
+                        ),
+                ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        ],
+      ),
+    );
+  }
+}

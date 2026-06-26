@@ -1,0 +1,9 @@
+.dart_tool/
+.idea/
+build/
+ios/Pods/
+ios/Flutter/ephemeral/
+ios/.symlinks/
+android/.gradle/
+*.iml
+.DS_Store

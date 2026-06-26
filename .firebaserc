@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "paragon-golf-dev"
+  },
+  "targets": {
+    "paragon-golf-dev": {
+      "hosting": {
+        "leaderboard": [
+          "paragon-leaderboard-dev"
+        ]
+      }
+    }
+  }
+}

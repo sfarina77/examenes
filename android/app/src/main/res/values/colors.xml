@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ✨ INYECTADO: color de acento usado por Android para tintar el ícono de
+     las notificaciones push (FCM) en la barra de estado y el centro de
+     notificaciones. Mismo verde de marca del club usado en la app
+     (Color(0xFF1B5E20) en Flutter). -->
+<resources>
+    <color name="notification_icon_color">#1B5E20</color>
+</resources>

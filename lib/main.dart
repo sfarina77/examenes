@@ -1,0 +1,2141 @@
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:intl/intl.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'dart:async'; 
+import 'package:printing/printing.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'tv_kiosk.dart';
+import 'tv_kiosk720.dart'; 
+import 'live_leaderboard.dart';
+import 'leaderboard_empresas.dart';
+import 'staff_register.dart'; 
+import 'gps_screen.dart'; 
+import 'login_screen.dart';
+import 'handicap_screen.dart';
+import 'club_screen.dart';
+import 'caddie_screen.dart';
+import 'eventos_screen.dart';
+import 'tarjetas_historial_screen.dart';
+import 'cart_screen.dart';
+import 'emergency_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('es', null);
+  runApp(const ParagonApp()); 
+}
+
+class ParagonApp extends StatelessWidget {
+  const ParagonApp({super.key});
+  
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TeeClub',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)), 
+        useMaterial3: true
+      ),
+      initialRoute: '/',
+      routes: {
+        '/': (context) => const LoginScreen(), 
+        '/leaderboard': (context) => const LiveLeaderboardScreen(), 
+        '/torneo': (context) => const LeaderboardEmpresasScreen(), 
+        '/registro': (context) => const StaffRegisterScreen(),
+        '/tv-kiosco': (context) => const TvKioscoScreen(),
+        '/tv-kiosco720': (context) => const TvKiosco720Screen(), 
+      },
+    );
+  }
+}
+
+// ==========================================
+// WIDGET: APP BAR REUTILIZABLE (PLANTILLA)
+// ==========================================
+class TeeClubAppBar extends StatelessWidget implements PreferredSizeWidget {
+  final String titulo;
+  final bool mostrarNotificaciones;
+  final bool hayNotificacionesSinLeer; 
+  final VoidCallback? onNotificationTap;
+  final List<Widget>? botonesExtra;
+
+  const TeeClubAppBar({
+    super.key,
+    required this.titulo,
+    this.mostrarNotificaciones = false,
+    this.hayNotificacionesSinLeer = false, 
+    this.onNotificationTap,
+    this.botonesExtra,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBar(
+      backgroundColor: const Color(0xFF1B5E20), 
+      foregroundColor: Colors.white,
+      elevation: 0,
+      title: Text(
+        titulo,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+      ),
+      actions: [
+        ...?botonesExtra,
+        if (mostrarNotificaciones)
+          IconButton(
+            icon: Icon(
+              hayNotificacionesSinLeer ? Icons.notifications_active : Icons.notifications, 
+              color: hayNotificacionesSinLeer ? Colors.amber : Colors.white
+            ),
+            tooltip: 'Alertas',
+            onPressed: onNotificationTap ?? () {},
+          ),
+      ],
+    );
+  }
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+}
+
+// ==========================================
+// CONTENEDOR PRINCIPAL (TABS INFERIORES)
+// ==========================================
+class MainTabsContainer extends StatefulWidget {
+  final int userId;
+  final String userName;
+  const MainTabsContainer({super.key, required this.userId, required this.userName});
+  @override
+  State<MainTabsContainer> createState() => _MainTabsContainerState();
+}
+class _MainTabsContainerState extends State<MainTabsContainer> {
+  int _currentIndex = 0;
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: _currentIndex == 0 
+          ? DashboardScreen(key: UniqueKey(), userId: widget.userId, userName: widget.userName)
+          : MisReservasScreen(key: UniqueKey(), userId: widget.userId, userName: widget.userName),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex, 
+        onTap: (index) => setState(() => _currentIndex = index), 
+        selectedItemColor: const Color(0xFF1B5E20), 
+        unselectedItemColor: Colors.grey, 
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.golf_course), label: 'Club'), 
+          BottomNavigationBarItem(icon: Icon(Icons.book_online), label: 'Mis Reservas')
+        ],
+      ),
+    );
+  }
+}
+
+// ==========================================
+// PANTALLA: DASHBOARD PRINCIPAL 
+// ==========================================
+class DashboardScreen extends StatefulWidget {
+  final int userId;
+  final String userName;
+  const DashboardScreen({super.key, required this.userId, required this.userName});
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  List<Map<String, dynamic>> notificaciones = [
+    {'id': 1, 'titulo': '¡Tu TeeTime está confirmado!', 'subtitulo': 'Hoy - 10:30 AM', 'icono': Icons.golf_course, 'color': Colors.green, 'leido': false},
+    {'id': 2, 'titulo': 'Promoción en el Hoyo 9', 'subtitulo': 'Ayer - 2:15 PM', 'icono': Icons.restaurant, 'color': Colors.orange, 'leido': false},
+    {'id': 3, 'titulo': 'Tormenta eléctrica detectada', 'subtitulo': '15 May - 3:00 PM', 'icono': Icons.warning, 'color': Colors.red, 'leido': false},
+  ];
+
+  bool get _hayMensajesNuevos => notificaciones.any((n) => !n['leido']);
+
+  Widget _buildMenuButton(String titulo, IconData icono, Color colorPrimario, VoidCallback onTap) {
+    return Card(
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(15),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(15),
+            gradient: LinearGradient(
+              colors: [colorPrimario.withValues(alpha: 0.7), colorPrimario],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icono, size: 40, color: Colors.white),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                child: Text(
+                  titulo,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _mostrarNotificaciones(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Container(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Notificaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                      if (_hayMensajesNuevos)
+                        TextButton(
+                          onPressed: () {
+                            setModalState(() { for (var n in notificaciones) { n['leido'] = true; } });
+                            setState(() {}); 
+                          },
+                          child: const Text('Marcar todas leídas', style: TextStyle(fontSize: 12)),
+                        )
+                    ],
+                  ),
+                  const Divider(),
+                  ...notificaciones.map((n) {
+                    bool esNuevo = !n['leido'];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: esNuevo ? Colors.blue.withValues(alpha: 0.05) : Colors.transparent, 
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: ListTile(
+                        leading: Icon(n['icono'], color: n['color']),
+                        title: Text(n['titulo'], style: TextStyle(fontWeight: esNuevo ? FontWeight.bold : FontWeight.normal)),
+                        subtitle: Text(n['subtitulo']),
+                        trailing: esNuevo ? const Icon(Icons.circle, color: Colors.blueAccent, size: 12) : null, 
+                        onTap: () {
+                          if (esNuevo) {
+                            setModalState(() { n['leido'] = true; }); 
+                            setState(() {}); 
+                          }
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          }
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: TeeClubAppBar(
+        titulo: 'Hola, ${widget.userName}',
+        mostrarNotificaciones: true,
+        hayNotificacionesSinLeer: _hayMensajesNuevos, 
+        onNotificationTap: () => _mostrarNotificaciones(context),
+        botonesExtra: [
+          IconButton(icon: const Icon(Icons.emoji_events, color: Colors.amber), tooltip: 'Leaderboard Diario', onPressed: () => Navigator.pushNamed(context, '/torneo')),
+          IconButton(icon: const Icon(Icons.exit_to_app), tooltip: 'Cerrar Sesión', onPressed: () => Navigator.pushReplacementNamed(context, '/'))
+        ],
+      ),
+      backgroundColor: const Color(0xFFF4F1EA),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 20, bottom: 5),
+              child: Image.asset('assets/images/elencantologo.png', height: 60, errorBuilder: (c, e, s) => const SizedBox(height: 60)),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 15),
+              child: Text('By FESAGOLF', style: TextStyle(color: Color(0xFF1B5E20), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 2.0)),
+            ),
+            Expanded(
+              child: GridView.count(
+                crossAxisCount: 2, 
+                crossAxisSpacing: 15,
+                mainAxisSpacing: 15,
+                padding: const EdgeInsets.all(20),
+                children: [
+                  _buildMenuButton('Agenda TeeTime', Icons.calendar_month, const Color(0xFF1B5E20), () { Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)));}),
+                  _buildMenuButton('Club', Icons.flag, Colors.blueGrey, () { Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName))); }),
+                  _buildMenuButton('Carrito Alimentos', Icons.restaurant_menu, Colors.orange, () { Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName))); }),
+                  _buildMenuButton('Emergencia', Icons.medical_services, Colors.redAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName))); }),
+                  _buildMenuButton('Handicap', Icons.trending_up, Colors.blueAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen())); }),
+                  _buildMenuButton('Reglas de Golf', Icons.menu_book, Colors.teal, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen())); }),
+                  _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName))); }),
+                  _buildMenuButton('Tarjetas', Icons.history_edu, Colors.indigo, () { Navigator.push(context, MaterialPageRoute(builder: (context) => TarjetasHistorialScreen(userId: widget.userId, userName: widget.userName))); }),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// DIÁLOGO COMPARTIDO: MODIFICAR/RESERVAR GRUPO
+// Usado desde TeeTimesScreen (Agenda) y MisReservasScreen ("Modificar").
+// Tarea #37: extraído de _TeeTimesScreenState._mostrarDialogoReserva para
+// poder reutilizarse en ambas pantallas.
+// ==========================================
+void mostrarDialogoModificarGrupo({
+  required BuildContext context,
+  required int userId,
+  required dynamic teeTime,
+  required String timeString,
+  required bool amIPlaying,
+  required VoidCallback onChanged,
+}) {
+  List<dynamic> currentPlayers = teeTime['booked_players'] ?? [];
+  List<int> previousPlayerIds = currentPlayers.map<int>((p) => int.parse(p['user_id'].toString())).toList();
+  List<int> selectedPlayerIds = List.from(previousPlayerIds);
+  if (!selectedPlayerIds.contains(userId)) { selectedPlayerIds.add(userId); }
+
+  bool isHost = false;
+  if (amIPlaying && currentPlayers.isNotEmpty) {
+    final myData = currentPlayers.cast<dynamic>().firstWhere(
+      (p) => int.tryParse(p['user_id'].toString()) == userId, orElse: () => null);
+    if (myData != null) {
+      final hostId = int.tryParse(myData['host_id'].toString());
+      if (hostId == userId) isHost = true;
+    }
+  } else if (!amIPlaying) { isHost = true; }
+
+  String searchQuery = '';
+  List<dynamic> membersList = [];
+  final searchController = TextEditingController();
+
+  // Cargamos socios frescos antes de abrir el diálogo (esta función puede
+  // invocarse desde pantallas que no mantienen membersList cacheado).
+  http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/members?user_id=$userId')).then((response) {
+    if (response.statusCode == 200) membersList = json.decode(response.body)['data'] ?? [];
+  }).catchError((_) {});
+
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (BuildContext context) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          bool isBooking = false;
+          const int maxJugadores = 4;
+          final cupoDisponible = maxJugadores - selectedPlayerIds.length;
+
+          final availableMembersToSearch = membersList.where((m) => !selectedPlayerIds.contains(m['user_id'])).toList();
+          final filteredMembers = searchQuery.isEmpty
+              ? availableMembersToSearch
+              : availableMembersToSearch.where((m) => '${m['first_name']} ${m['last_name']}'.toLowerCase().contains(searchQuery.toLowerCase())).toList();
+
+          Future<void> procesarReserva(List<int> jugadoresFinales) async {
+            setDialogState(() { isBooking = true; });
+            try {
+              final response = await http.post(
+                Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/book'),
+                headers: {'Content-Type': 'application/json'},
+                body: json.encode({'tee_time_id': teeTime['tee_time_id'], 'player_ids': jugadoresFinales, 'host_id': userId, 'previous_player_ids': previousPlayerIds }),
+              );
+              final responseData = json.decode(response.body);
+              if (responseData['success'] == true) {
+                if (context.mounted) Navigator.pop(context);
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(responseData['message']), backgroundColor: Colors.green[700]));
+                onChanged();
+              } else {
+                setDialogState(() { isBooking = false; });
+                if (context.mounted) {
+                  showDialog(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: const Row(children: [Icon(Icons.warning_amber, color: Colors.orange), SizedBox(width: 8), Text('No se pudo guardar')]),
+                    content: Text(responseData['error'] ?? 'Error desconocido'),
+                    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+                  ),
+                );
+                }
+              }
+            } catch (error) {
+              setDialogState(() { isBooking = false; });
+              if (context.mounted) {
+                showDialog(
+                context: context,
+                builder: (_) => AlertDialog(
+                  title: const Row(children: [Icon(Icons.wifi_off, color: Colors.red), SizedBox(width: 8), Text('Error de conexión')]),
+                  content: Text('$error'),
+                  actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+                ),
+              );
+              }
+            }
+          }
+
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.92,
+            decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            padding: EdgeInsets.only(top: 24, left: 20, right: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(isHost ? (amIPlaying ? 'Modificar Grupo' : 'Nueva Reserva') : 'Detalles de Reserva', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                    IconButton(icon: const Icon(Icons.close, color: Colors.grey), onPressed: () => Navigator.pop(context))
+                  ],
+                ),
+                Text('Horario: $timeString hrs | ${teeTime['starting_tee']}', style: const TextStyle(fontSize: 16, color: Colors.grey)),
+                const Divider(height: 20),
+
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Mi Grupo:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: cupoDisponible > 0 ? Colors.green.shade50 : Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: cupoDisponible > 0 ? Colors.green : Colors.red, width: 1),
+                            ),
+                            child: Text('${selectedPlayerIds.length}/$maxJugadores jugadores',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cupoDisponible > 0 ? Colors.green.shade700 : Colors.red.shade700)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ...selectedPlayerIds.map((id) {
+                        final member = membersList.firstWhere((m) => m['user_id'] == id, orElse: () => {'first_name': 'Socio', 'last_name': 'Invitado'});
+                        final isMe = id == userId;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(12)),
+                          child: ListTile(
+                            dense: true,
+                            leading: Icon(isMe ? Icons.person : Icons.check_circle, color: const Color(0xFF1B5E20)),
+                            title: Text('${member['first_name']} ${member['last_name']}', style: TextStyle(fontWeight: isMe ? FontWeight.bold : FontWeight.w500, fontSize: 15)),
+                            trailing: (isHost || isMe) ? IconButton(icon: Icon(isMe ? Icons.exit_to_app : Icons.remove_circle_outline, color: Colors.red), onPressed: () => setDialogState(() => selectedPlayerIds.remove(id))) : null,
+                          ),
+                        );
+                      }),
+
+                      const SizedBox(height: 16),
+
+                      if (isHost && cupoDisponible > 0) ...[
+                        const SizedBox(height: 8),
+                        const Text('Agregar jugador:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: searchController,
+                          decoration: InputDecoration(
+                            hintText: 'Buscar socio por nombre...',
+                            prefixIcon: const Icon(Icons.search, color: Color(0xFF1B5E20)),
+                            filled: true, fillColor: Colors.grey.shade100,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
+                          ),
+                          onChanged: (value) => setDialogState(() { searchQuery = value; }),
+                        ),
+                        const SizedBox(height: 8),
+                        if (filteredMembers.isEmpty)
+                          Padding(padding: const EdgeInsets.all(12.0), child: Text(searchQuery.isEmpty ? 'No hay socios disponibles.' : 'No se encontraron socios.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)))
+                        else
+                          ...filteredMembers.take(8).map((member) => Card(
+                            elevation: 0, margin: const EdgeInsets.only(bottom: 8),
+                            shape: RoundedRectangleBorder(side: BorderSide(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
+                            child: ListTile(
+                              dense: true,
+                              leading: const CircleAvatar(backgroundColor: Color(0xFF1B5E20), radius: 16, child: Icon(Icons.person, color: Colors.white, size: 16)),
+                              title: Text('${member['first_name']} ${member['last_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: member['handicap_index'] != null ? Text('HCP: ${member['handicap_index']}', style: const TextStyle(fontSize: 12)) : null,
+                              trailing: ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, minimumSize: const Size(80, 36), padding: const EdgeInsets.symmetric(horizontal: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                                onPressed: () => setDialogState(() {
+                                  selectedPlayerIds.add(member['user_id']);
+                                  searchQuery = '';
+                                  searchController.clear();
+                                }),
+                                child: const Text('AGREGAR', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                          )),
+                      ] else if (isHost) ...[
+                        Center(child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)), child: const Text('Cupo máximo alcanzado (4/4)', style: TextStyle(color: Colors.orange, fontSize: 14, fontWeight: FontWeight.bold)))),
+                      ]
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+                if (amIPlaying && isHost)
+                  SizedBox(width: double.infinity, child: TextButton.icon(onPressed: isBooking ? null : () => procesarReserva(<int>[]), icon: const Icon(Icons.delete_forever, color: Colors.red), label: const Text('CANCELAR TODO EL GRUPO', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)))),
+                if (amIPlaying && !isHost)
+                  SizedBox(width: double.infinity, child: TextButton.icon(onPressed: isBooking ? null : () { selectedPlayerIds.remove(userId); procesarReserva(selectedPlayerIds); }, icon: const Icon(Icons.exit_to_app, color: Colors.red), label: const Text('SALIR DEL GRUPO', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)))),
+
+                if (isHost)
+                  SizedBox(
+                    width: double.infinity, height: 55,
+                    child: ElevatedButton(
+                      onPressed: isBooking ? null : () => procesarReserva(selectedPlayerIds),
+                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+                      child: isBooking ? const CircularProgressIndicator(color: Colors.white) : Text(amIPlaying ? 'GUARDAR CAMBIOS' : 'CONFIRMAR RESERVA (${selectedPlayerIds.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
+      );
+    }
+  );
+}
+
+// ==========================================
+// PANTALLA: TEE TIMES (AGENDAR)
+// ==========================================
+class TeeTimesScreen extends StatefulWidget {
+  final int clubId;
+  final String clubName;
+  final int userId;
+  const TeeTimesScreen({super.key, required this.clubId, required this.clubName, required this.userId});
+  @override
+  State<TeeTimesScreen> createState() => _TeeTimesScreenState();
+}
+class _TeeTimesScreenState extends State<TeeTimesScreen> {
+  late Future<List<dynamic>> futureTeeTimes;
+  List<dynamic> membersList = []; 
+  String searchQuery = '';
+  late DateTime selectedDate;
+  String selectedTee = 'Hoyo 1';
+  
+  @override
+  void initState() { 
+    super.initState(); 
+    selectedDate = DateTime.now(); 
+    _refreshData();
+    _loadMembersData(); 
+  }
+  
+  void _refreshData() {
+    String dateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
+    setState(() { futureTeeTimes = fetchTeeTimes(dateStr); });
+  }
+  
+  Future<List<dynamic>> fetchTeeTimes(String date) async {
+    final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/tee-times?club_id=${widget.clubId}&user_id=${widget.userId}&date=$date'));
+    if (response.statusCode == 200) return json.decode(response.body)['data'];
+    throw Exception('Error al cargar horarios');
+  }
+  
+  Future<void> _loadMembersData() async {
+    try {
+      final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/members?user_id=${widget.userId}'));
+      if (response.statusCode == 200) setState(() { membersList = json.decode(response.body)['data']; });
+    } catch (e) { print(e); }
+  }
+  
+  @override
+  Widget build(BuildContext context) {
+    List<DateTime> weekDates = List.generate(7, (index) => DateTime.now().add(Duration(days: index)));
+    return Scaffold(
+      appBar: TeeClubAppBar(titulo: widget.clubName),
+      backgroundColor: Colors.grey[100],
+      body: Column(
+        children: [
+          Container(
+            color: const Color(0xFF1B5E20), height: 80,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal, itemCount: weekDates.length,
+              itemBuilder: (context, index) {
+                DateTime date = weekDates[index];
+                bool isSelected = date.day == selectedDate.day && date.month == selectedDate.month;
+                return GestureDetector(
+                  onTap: () { setState(() => selectedDate = date); _refreshData(); },
+                  child: Container(
+                    width: 70, margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    decoration: BoxDecoration(color: isSelected ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white24)),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center, 
+                      children: [
+                        Text(DateFormat('E', 'es').format(date).toUpperCase(), style: TextStyle(color: isSelected ? const Color(0xFF1B5E20) : Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text('${date.day}', style: TextStyle(color: isSelected ? const Color(0xFF1B5E20) : Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Container(
+            color: Colors.white, padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_buildTeeButton('Hoyo 1'), _buildTeeButton('Hoyo 10')]),
+          ),
+          Expanded(
+            child: FutureBuilder(
+              future: futureTeeTimes,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                final allTeeTimes = snapshot.data ?? [];
+                final teeTimes = allTeeTimes.where((t) => t['starting_tee'] == selectedTee).toList();
+                if (teeTimes.isEmpty) return const Center(child: Text("No hay horarios disponibles para esta selección.", style: TextStyle(color: Colors.grey)));
+                return ListView.builder(
+                  padding: const EdgeInsets.all(16), itemCount: teeTimes.length,
+                  itemBuilder: (context, index) {
+                    final teeTime = teeTimes[index];
+                    final timeString = teeTime['slots_time']?.toString().substring(0, 5) ?? '00:00';
+                    final availableSlots = teeTime['available_slots'] ?? 0;
+                    final bool amIPlaying = teeTime['am_i_playing'] ?? false;
+                    List<dynamic> playersRaw = teeTime['booked_players'] ?? [];
+                    List<String> playerNames = playersRaw.map((p) { String status = p['status'] == 'pending' ? '🕒' : '✅'; return '${p['name']} ($status)'; }).toList();
+                    
+                    // Determinar si el tee time ya pasó
+                    final now = DateTime.now();
+                    final timeParts = timeString.split(':');
+                    final teeDateTime = DateTime(
+                      selectedDate.year, selectedDate.month, selectedDate.day,
+                      int.parse(timeParts[0]), int.parse(timeParts[1]),
+                    );
+                    final bool isPast = teeDateTime.isBefore(now);
+
+                    Color bgColor;
+                    Color textColor;
+                    if (isPast) { bgColor = Colors.grey.shade100; textColor = Colors.grey.shade400; }
+                    else if (availableSlots == 4) { bgColor = Colors.green.shade50; textColor = Colors.green.shade800; }
+                    else if (availableSlots > 0) { bgColor = Colors.amber.shade50; textColor = Colors.amber.shade900; }
+                    else { bgColor = Colors.red.shade50; textColor = Colors.red.shade800; }
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12), color: bgColor, elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: textColor.withValues(alpha: 0.4), width: 1.5)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text('$timeString hrs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
+                                    if (amIPlaying && !isPast)
+                                      Padding(padding: const EdgeInsets.only(left: 12), child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF1B5E20), borderRadius: BorderRadius.circular(6)), child: const Text('MI JUEGO', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))))
+                                  ]
+                                ),
+                                ElevatedButton(
+                                  onPressed: isPast ? null : ((availableSlots > 0 || amIPlaying) ? () => mostrarDialogoModificarGrupo(context: context, userId: widget.userId, teeTime: teeTime, timeString: timeString, amIPlaying: amIPlaying, onChanged: _refreshData) : null),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: isPast ? Colors.grey.shade300 : ((availableSlots == 0 && !amIPlaying) ? Colors.grey : const Color(0xFF1B5E20)),
+                                    foregroundColor: isPast ? Colors.grey.shade500 : Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  ),
+                                  child: Text(isPast ? 'PASADO' : (amIPlaying ? 'MODIFICAR' : (availableSlots == 0 ? 'LLENO' : 'RESERVAR')))
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(children: [Icon(Icons.group, size: 16, color: textColor), const SizedBox(width: 4), Text('Disponibles: $availableSlots', style: TextStyle(color: textColor, fontWeight: FontWeight.bold))]),
+                            if (playerNames.isNotEmpty)
+                              Padding(padding: const EdgeInsets.only(top: 8.0), child: Text('Jugadores: ${playerNames.join(", ")}', style: TextStyle(color: isPast ? Colors.grey.shade400 : Colors.black87, fontStyle: FontStyle.italic, fontSize: 13))),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  Widget _buildTeeButton(String teeName) {
+    bool isSelected = selectedTee == teeName;
+    return GestureDetector(
+      onTap: () => setState(() => selectedTee = teeName),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 10), decoration: BoxDecoration(color: isSelected ? const Color(0xFF1B5E20) : Colors.grey[200], borderRadius: BorderRadius.circular(20)), child: Text(teeName, style: TextStyle(color: isSelected ? Colors.white : Colors.grey[800], fontWeight: FontWeight.bold))),
+    );
+  }
+}
+
+// ==========================================
+// PANTALLA: MIS RESERVAS
+// ==========================================
+class MisReservasScreen extends StatefulWidget {
+  final int userId;
+  final String userName;
+  const MisReservasScreen({super.key, required this.userId, required this.userName});
+  @override
+  State<MisReservasScreen> createState() => _MisReservasScreenState();
+}
+// Datos de tees de El Encanto Country Club
+const Map<String, Map<String, dynamic>> kTeesElEncanto = {
+  'Doradas': {'color': Color(0xFFFFD700), 'rating': 75.4, 'slope': 141, 'par': 72},
+  'Negras':  {'color': Color(0xFF212121), 'rating': 73.1, 'slope': 137, 'par': 72},
+  'Azules':  {'color': Color(0xFF1565C0), 'rating': 70.9, 'slope': 132, 'par': 72},
+  'Blancas': {'color': Color(0xFFFFFFFF), 'rating': 67.8, 'slope': 126, 'par': 72},
+  'Grises':  {'color': Color(0xFF9E9E9E), 'rating': 65.9, 'slope': 123, 'par': 72},
+  'Verdes':  {'color': Color(0xFF2E7D32), 'rating': 64.6, 'slope': 122, 'par': 72},
+};
+
+// Yardajes por hoyo de El Encanto Country Club
+// Extraídos de la tarjeta oficial tether
+const Map<int, Map<String, int>> kYardasElEncanto = {
+  1:  {'Doradas': 440, 'Negras': 412, 'Azules': 371, 'Blancas': 328, 'Grises': 303, 'Verdes': 303},
+  2:  {'Doradas': 287, 'Negras': 266, 'Azules': 249, 'Blancas': 215, 'Grises': 215, 'Verdes': 190},
+  3:  {'Doradas': 212, 'Negras': 193, 'Azules': 180, 'Blancas': 167, 'Grises': 99,  'Verdes': 99},
+  4:  {'Doradas': 606, 'Negras': 592, 'Azules': 534, 'Blancas': 468, 'Grises': 468, 'Verdes': 425},
+  5:  {'Doradas': 213, 'Negras': 184, 'Azules': 142, 'Blancas': 125, 'Grises': 125, 'Verdes': 107},
+  6:  {'Doradas': 368, 'Negras': 354, 'Azules': 342, 'Blancas': 271, 'Grises': 245, 'Verdes': 245},
+  7:  {'Doradas': 637, 'Negras': 604, 'Azules': 572, 'Blancas': 519, 'Grises': 484, 'Verdes': 484},
+  8:  {'Doradas': 350, 'Negras': 326, 'Azules': 302, 'Blancas': 284, 'Grises': 284, 'Verdes': 214},
+  9:  {'Doradas': 387, 'Negras': 377, 'Azules': 337, 'Blancas': 313, 'Grises': 271, 'Verdes': 271},
+  10: {'Doradas': 453, 'Negras': 370, 'Azules': 367, 'Blancas': 350, 'Grises': 320, 'Verdes': 320},
+  11: {'Doradas': 515, 'Negras': 483, 'Azules': 456, 'Blancas': 422, 'Grises': 394, 'Verdes': 394},
+  12: {'Doradas': 331, 'Negras': 316, 'Azules': 305, 'Blancas': 283, 'Grises': 217, 'Verdes': 217},
+  13: {'Doradas': 568, 'Negras': 504, 'Azules': 507, 'Blancas': 447, 'Grises': 427, 'Verdes': 427},
+  14: {'Doradas': 122, 'Negras': 122, 'Azules': 110, 'Blancas': 100, 'Grises': 100, 'Verdes': 79},
+  15: {'Doradas': 470, 'Negras': 459, 'Azules': 429, 'Blancas': 361, 'Grises': 361, 'Verdes': 307},
+  16: {'Doradas': 155, 'Negras': 140, 'Azules': 125, 'Blancas': 100, 'Grises': 100, 'Verdes': 79},
+  17: {'Doradas': 480, 'Negras': 456, 'Azules': 465, 'Blancas': 430, 'Grises': 290, 'Verdes': 200},
+  18: {'Doradas': 480, 'Negras': 430, 'Azules': 406, 'Blancas': 360, 'Grises': 307, 'Verdes': 307},
+};
+
+// Persistencia de tee por jugador durante la sesión (clave: "teeTimeId_userId")
+final Map<String, String> _globalTeesPartida = {};
+
+int calcularCourseHcp(double handicapIndex, String tee) {
+  final data = kTeesElEncanto[tee] ?? kTeesElEncanto['Blancas']!;
+  final slope  = (data['slope']  as int).toDouble();
+  final rating = data['rating']  as double;
+  final par    = (data['par']    as int).toDouble();
+  return (handicapIndex * (slope / 113) + (rating - par)).round();
+}
+
+class _MisReservasScreenState extends State<MisReservasScreen> {
+  bool isLoading = true;
+  List<dynamic> pendingInvitations = [];
+  List<dynamic> confirmedBookings = [];
+  final Map<int, bool>   _modoTorneo      = {}; // tee_time_id -> torneo?
+  final Map<int, String> _teeSeleccionado = {}; // tee_time_id -> nombre del tee
+  @override
+  void initState() { super.initState(); _fetchMyBookings(); }
+  Future<void> _fetchMyBookings() async {
+    setState(() => isLoading = true);
+    try {
+      final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/my-bookings?user_id=${widget.userId}'));
+      final data = json.decode(response.body);
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (mounted) { setState(() { pendingInvitations = data['pending'] ?? []; confirmedBookings = data['confirmed'] ?? []; isLoading = false; }); }
+      } else { if (mounted) { setState(() => isLoading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error del Servidor: ${data['error']}'), backgroundColor: Colors.red[800])); } }
+    } catch (e) { if (mounted) { setState(() => isLoading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error de conexión: $e'), backgroundColor: Colors.red[800])); } }
+  }
+  Future<void> _respondToInvitation(int teeTimeId, String action) async {
+    try {
+      final response = await http.post(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/invitations/respond'), headers: {'Content-Type': 'application/json'}, body: json.encode({'tee_time_id': teeTimeId, 'user_id': widget.userId, 'action': action}));
+      final data = json.decode(response.body);
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'] ?? (action == 'accept' ? 'Aceptado' : 'Rechazado')), backgroundColor: action == 'accept' ? Colors.green[700] : Colors.red[700], behavior: SnackBarBehavior.floating)); }
+      _fetchMyBookings();
+    } catch (e) { print(e); }
+  }
+
+  // ✨ RESTAURADO: "Descartar" una reserva que al final no se pudo jugar
+  // (DELETE /my-bookings/:bookingId). El backend ya bloquea borrar tarjetas
+  // ya firmadas, así que solo se puede descartar mientras siga pendiente.
+  // Tarea #38: botón "Modificar" en la tarjeta de reserva confirmada.
+  // Mis Reservas solo tiene tee_time_id (no booked_players/starting_tee),
+  // así que primero pedimos el roster completo del horario (tarea #36:
+  // GET /tee-times/:id) y luego abrimos el mismo diálogo compartido que
+  // usa la Agenda de TeeTimes (tarea #37).
+  Future<void> _abrirModificarGrupo(int teeTimeId, String timeString) async {
+    try {
+      final res = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/tee-times/$teeTimeId?user_id=${widget.userId}'));
+      final data = json.decode(res.body);
+      if (data['success'] != true || data['data'] == null) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['error'] ?? 'No se pudo cargar el horario.'), backgroundColor: Colors.red[800]));
+        return;
+      }
+      final teeTime = data['data'];
+      final bool amIPlaying = teeTime['am_i_playing'] ?? true;
+      if (mounted) {
+        mostrarDialogoModificarGrupo(
+          context: context,
+          userId: widget.userId,
+          teeTime: teeTime,
+          timeString: timeString,
+          amIPlaying: amIPlaying,
+          onChanged: _fetchMyBookings,
+        );
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error de conexión: $e'), backgroundColor: Colors.red[800]));
+    }
+  }
+
+  Future<void> _confirmarDescartarReserva(int bookingId) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('¿Descartar esta reserva?'),
+        content: const Text('Se eliminará de Mis Reservas porque no se pudo jugar. Esta acción no se puede deshacer.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('DESCARTAR', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold))),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+    try {
+      final res = await http.delete(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/my-bookings/$bookingId?user_id=${widget.userId}'));
+      final data = json.decode(res.body);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(data['message'] ?? data['error'] ?? 'Listo'),
+          backgroundColor: data['success'] == true ? Colors.green[700] : Colors.red[800],
+        ));
+      }
+      if (data['success'] == true) _fetchMyBookings();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error de conexión: $e'), backgroundColor: Colors.red[800]));
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: TeeClubAppBar(
+        titulo: 'Mis Reservas',
+        botonesExtra: [IconButton(icon: const Icon(Icons.exit_to_app), onPressed: () => Navigator.pushReplacementNamed(context, '/'))],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _fetchMyBookings,
+        child: isLoading ? const Center(child: CircularProgressIndicator()) : ListView(
+                physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16.0),
+                children: [
+                  if (pendingInvitations.isNotEmpty) ...[
+                    const Text('Invitaciones Pendientes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange)),
+                    const SizedBox(height: 12),
+                    ListView.builder(
+                      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: pendingInvitations.length,
+                      itemBuilder: (context, index) {
+                        final invite = pendingInvitations[index]; final time = invite['slots_time']?.toString().substring(0, 5) ?? '';
+                        return Card(
+                          color: Colors.orange[50], margin: const EdgeInsets.only(bottom: 12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Hola ${widget.userName}, ${invite['host_name']} te invitó a jugar el día ${invite['slots_date'].toString().substring(0,10)} a las $time hrs en ${invite['club_name']}. ¿Aceptas la invitación?', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.4)),
+                                const SizedBox(height: 16),
+                                Row(children: [Expanded(child: OutlinedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'reject'), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)), child: const Text('NO, RECHAZAR', style: TextStyle(color: Colors.red)))), const SizedBox(width: 12), Expanded(child: ElevatedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'accept'), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white), child: const Text('SÍ, ASISTIR')))])
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  const Text('Mis Próximos Juegos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                  const SizedBox(height: 12),
+                  if (confirmedBookings.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(32.0), child: Text('No tienes juegos programados.')))
+                  else ListView.builder(
+                    shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: confirmedBookings.length,
+                    itemBuilder: (context, index) {
+                      final b = confirmedBookings[index];
+                      final timeString = b['slots_time'].toString().substring(0, 5);
+                      final teeTimeId = b['tee_time_id'] as int;
+                      final esTorneo = _modoTorneo[teeTimeId] ?? false;
+                      final teeActual = _teeSeleccionado[teeTimeId] ?? 'Blancas';
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12), elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.check_circle, color: Color(0xFF1B5E20)),
+                              title: Text(b['club_name']?.toString() ?? 'El Encanto', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text('${b['slots_date'].toString().substring(0, 10)} • $timeString hrs'),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined, color: Color(0xFF1B5E20)),
+                                    tooltip: 'Modificar grupo',
+                                    onPressed: () => _abrirModificarGrupo(teeTimeId, timeString),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    tooltip: 'Descartar reserva',
+                                    onPressed: () => _confirmarDescartarReserva(b['booking_id'] as int),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // ✨ RESTAURADO: información de la cancha — selector de tee
+                            // (con su color) y, debajo, par/rating/slope del tee elegido
+                            // para ese horario. Se guarda en _teeSeleccionado y viaja
+                            // a la tarjeta de score al abrirla.
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Información de la cancha — Tee de salida', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6, runSpacing: 6,
+                                    children: kTeesElEncanto.entries.map((entry) {
+                                      final nombre = entry.key;
+                                      final data = entry.value;
+                                      final seleccionado = teeActual == nombre;
+                                      return GestureDetector(
+                                        onTap: () => setState(() => _teeSeleccionado[teeTimeId] = nombre),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: seleccionado ? const Color(0xFF1B5E20).withValues(alpha: 0.1) : Colors.transparent,
+                                            border: Border.all(color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300),
+                                            borderRadius: BorderRadius.circular(20),
+                                          ),
+                                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                            Container(width: 10, height: 10, decoration: BoxDecoration(color: data['color'] as Color, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
+                                            const SizedBox(width: 6),
+                                            Text(nombre, style: TextStyle(fontSize: 12, fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal, color: seleccionado ? const Color(0xFF1B5E20) : Colors.black87)),
+                                          ]),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Builder(builder: (_) {
+                                    final data = kTeesElEncanto[teeActual]!;
+                                    return Text('Par ${data['par']} • Rating ${data['rating']} • Slope ${data['slope']}', style: const TextStyle(fontSize: 11, color: Colors.grey));
+                                  }),
+                                ],
+                              ),
+                            ),
+                            // Toggle torneo/entrenamiento
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(esTorneo ? Icons.emoji_events : Icons.sports_golf,
+                                          size: 18, color: esTorneo ? const Color(0xFF1B5E20) : Colors.grey),
+                                      const SizedBox(width: 8),
+                                      Text(esTorneo ? 'Modo Torneo' : 'Modo Entrenamiento',
+                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                                              color: esTorneo ? const Color(0xFF1B5E20) : Colors.grey[600])),
+                                    ],
+                                  ),
+                                  Switch(
+                                    value: esTorneo,
+                                    activeThumbColor: const Color(0xFF1B5E20),
+                                    onChanged: (v) => setState(() => _modoTorneo[teeTimeId] = v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16, top: 12),
+                              child: SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[800], foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                                icon: const Icon(Icons.edit_document),
+                                label: const Text('ABRIR TARJETA DE SCORE', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
+                                onPressed: () { Navigator.push(context, MaterialPageRoute(builder: (context) => ScorecardScreen(teeTimeId: teeTimeId, currentUserId: widget.userId, timeString: timeString, modoTorneo: esTorneo, teeSeleccionado: teeActual))); },
+                              )),
+                            ),
+                          ],
+                        )
+                      );
+                    },
+                  )
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// SERVICIO DE CLIMA
+// ==========================================
+class WeatherService {
+  Future<Map<String, dynamic>?> getGolfWeather() async {
+    final url = Uri.parse('https://api.open-meteo.com/v1/forecast?latitude=13.67&longitude=-89.28&current_weather=true');
+    try {
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body); final current = data['current_weather'];
+        return { 'temp': (current['temperature'] as num).round(), 'wind_speed': current['windspeed'], 'wind_direction': _getWindDirection((current['winddirection'] as num).toDouble()), 'icon': _getWeatherIcon((current['weathercode'] as num).toInt()) };
+      }
+    } catch (e) { print("Error clima: $e"); }
+    return null;
+  }
+  String _getWindDirection(double degrees) {
+    if (degrees >= 337.5 || degrees < 22.5) return 'N ⬆️'; if (degrees >= 22.5 && degrees < 67.5) return 'NE ↗️'; if (degrees >= 67.5 && degrees < 112.5) return 'E ➡️'; if (degrees >= 112.5 && degrees < 157.5) return 'SE ↘️'; if (degrees >= 157.5 && degrees < 202.5) return 'S ⬇️'; if (degrees >= 202.5 && degrees < 247.5) return 'SO ↙️'; if (degrees >= 247.5 && degrees < 292.5) return 'O ⬅️'; if (degrees >= 292.5 && degrees < 337.5) return 'NO ↖️'; return '';
+  }
+  String _getWeatherIcon(int code) {
+    if (code == 0) return "☀️"; if (code >= 1 && code <= 3) return "⛅"; if (code >= 45 && code <= 48) return "🌫️"; if (code >= 51 && code <= 67) return "🌧️"; if (code >= 71) return "⛈️"; return "🌤️";
+  }
+}
+
+// ==========================================
+// PANTALLA: SCORECARD INTERACTIVA
+// ==========================================
+class ScorecardScreen extends StatefulWidget {
+  final int teeTimeId;
+  final int currentUserId;
+  final String timeString;
+  final bool modoTorneo;
+  final String teeSeleccionado;
+  // Tarjetas Historial abre rondas ya firmadas en este modo: deshabilita
+  // firma, captura de golpes y cambio de tee. Solo permite consultar.
+  final bool soloLectura;
+
+  const ScorecardScreen({
+    super.key,
+    required this.teeTimeId,
+    required this.currentUserId,
+    required this.timeString,
+    this.modoTorneo = false,
+    this.teeSeleccionado = 'Blancas',
+    this.soloLectura = false,
+  });
+
+  @override
+  State<ScorecardScreen> createState() => _ScorecardScreenState();
+}
+
+class _ScorecardScreenState extends State<ScorecardScreen> {
+  bool isLoading = true;
+  String courseName = '';
+  List<dynamic> playersData = [];
+  Timer? _refreshTimer;
+  Future<Map<String, dynamic>?>? _weatherFuture;
+  final Map<int, dynamic> _topografiaCancha = {};
+  bool _teeConfirmacionMostrada = false; // para no mostrar el diálogo más de una vez
+
+  // ✨ LA COLA DE GOLPES PENDIENTES DE ENVÍO
+  final List<Map<String, dynamic>> _golpesPendientes = [];
+
+  @override
+  void initState() { 
+    super.initState(); 
+    _weatherFuture = WeatherService().getGolfWeather(); 
+    _fetchScorecard(); 
+    _fetchTopografia(); 
+    // Actualizamos la tabla de los demás cada 15 segs
+    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (timer) { _fetchScorecard(isSilent: true); }); 
+  }
+  
+  @override
+  void dispose() { 
+    _refreshTimer?.cancel(); 
+    super.dispose(); 
+  }
+
+  Future<void> _fetchTopografia() async {
+    try {
+      final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/topografia?course_id=1'));
+      final data = json.decode(response.body);
+      if (data['success']) {
+        setState(() {
+          for (var hole in data['data']) {
+            // ✨ LA CORRECCIÓN: Forzamos a que el número de hoyo sea un Entero sí o sí
+            int holeNum = int.parse(hole['hole_number'].toString());
+            _topografiaCancha[holeNum] = hole;
+          }
+        });
+      }
+    } catch (e) {
+      print("Error cargando topografía: $e");
+    }
+  }
+
+
+  Future<void> _fetchScorecard({bool isSilent = false}) async {
+    if (!isSilent) setState(() => isLoading = true);
+    try {
+      final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/card?tee_time_id=${widget.teeTimeId}'));
+      final data = json.decode(response.body);
+      if (data['success']) {
+        if (mounted) {
+          setState(() {
+            courseName = data['course_name'];
+            playersData = data['data'];
+            isLoading = false;
+            // Restaurar tees: confirmed_tee (backend) tiene prioridad
+            for (final p in playersData) {
+              final uid = (p['user_id'] as num?)?.toInt() ?? 0;
+              if (p['confirmed_tee'] != null) {
+                _teePorJugador[uid] = p['confirmed_tee'];
+                _teesConfirmados.add(uid);
+              } else {
+                // Si no confirmado, restaurar desde el mapa global de sesión
+                final key = '${widget.teeTimeId}_$uid';
+                if (_globalTeesPartida.containsKey(key)) {
+                  _teePorJugador[uid] = _globalTeesPartida[key]!;
+                }
+              }
+            }
+          });
+          // Mostrar diálogo de confirmación si el usuario actual no ha confirmado su tee
+          if (!isSilent && !_teeConfirmacionMostrada) {
+            _teeConfirmacionMostrada = true;
+            final currentPlayer = playersData.cast<dynamic>().firstWhere(
+              (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+              orElse: () => null,
+            );
+            if (currentPlayer != null && currentPlayer['confirmed_tee'] == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _mostrarDialogoConfirmarTee(currentPlayer);
+              });
+            }
+          }
+        }
+      }
+    } catch (e) { print("Error cargando tarjeta: $e"); }
+  }
+
+  Future<void> _confirmarTeeEnBackend(int uid, String tee) async {
+    try {
+      await http.post(
+        Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/confirm-tee'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'tee_time_id': widget.teeTimeId, 'user_id': uid, 'tee': tee}),
+      );
+    } catch (e) { print('Error confirmando tee: $e'); }
+  }
+
+  void _mostrarDialogoConfirmarTee(dynamic player) {
+    final uid = (player['user_id'] as num?)?.toInt() ?? 0;
+    String teeSeleccionado = _teePorJugador[uid] ?? 'Blancas';
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Column(
+            children: [
+              Text('⛳ Confirma tu tee de salida', textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              SizedBox(height: 4),
+              Text('Este tee quedará bloqueado para la ronda.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.normal)),
+            ],
+          ),
+          content: Wrap(
+            spacing: 16, runSpacing: 12, alignment: WrapAlignment.center,
+            children: kTeesElEncanto.entries.map((entry) {
+              final nombre = entry.key;
+              final color = entry.value['color'] as Color;
+              final seleccionado = teeSeleccionado == nombre;
+              final hi = player['handicap_index'] != null ? (player['handicap_index'] as num).toDouble() : 0.0;
+              final hcp = calcularCourseHcp(hi, nombre);
+              return GestureDetector(
+                onTap: () => setDialogState(() => teeSeleccionado = nombre),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: seleccionado ? 48 : 38, height: seleccionado ? 48 : 38,
+                      decoration: BoxDecoration(
+                        color: color, shape: BoxShape.circle,
+                        border: Border.all(
+                          color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300,
+                          width: seleccionado ? 3 : 1.5),
+                        boxShadow: seleccionado ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)] : [],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(nombre, style: TextStyle(fontSize: 10,
+                        fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal,
+                        color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                    Text('Hcp $hcp', style: TextStyle(fontSize: 9,
+                        color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.lock, size: 16),
+                label: const Text('CONFIRMAR TEE'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _teePorJugador[uid] = teeSeleccionado;
+                    _globalTeesPartida['${widget.teeTimeId}_$uid'] = teeSeleccionado;
+                    _teesConfirmados.add(uid);
+                  });
+                  await _confirmarTeeEnBackend(uid, teeSeleccionado);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ✨ SISTEMA OPTIMISTA: Anota de inmediato y sincroniza sin bloquear la app
+  void _guardarGolpeOptimista(dynamic player, dynamic holeData, int? strokes) {
+    // 1. Actualización instantánea en tu pantalla
+    setState(() {
+      holeData['strokes'] = strokes;
+    });
+
+    // 2. Disparar el envío por detrás (silenciosamente)
+    _sincronizarGolpeBackground(player['booking_id'], holeData['hole'], strokes ?? 0);
+  }
+
+  Future<void> _sincronizarGolpeBackground(int bookingId, int holeNumber, int strokes) async {
+    try {
+      final url = Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/save');
+      // No bloqueamos con 'await' pesados, usamos un timeout para no colgar el hilo
+      final response = await http.post(
+        url, 
+        headers: {'Content-Type': 'application/json'}, 
+        body: json.encode({'booking_id': bookingId, 'hole_number': holeNumber, 'strokes': strokes})
+      ).timeout(const Duration(seconds: 4));
+
+      if (response.statusCode == 200) {
+        _reintentarPendientes(); // Si hubo éxito, enviamos los que estaban atorados
+      } else {
+        _guardarEnPendientes(bookingId, holeNumber, strokes);
+      }
+    } catch (e) {
+      // Se perdió la señal en el campo, lo guardamos para después
+      _guardarEnPendientes(bookingId, holeNumber, strokes);
+    }
+  }
+
+  void _guardarEnPendientes(int bookingId, int holeNumber, int strokes) {
+    _golpesPendientes.add({'booking_id': bookingId, 'hole_number': holeNumber, 'strokes': strokes});
+  }
+
+  void _reintentarPendientes() {
+    if (_golpesPendientes.isEmpty) return;
+    final pendientes = List<Map<String, dynamic>>.from(_golpesPendientes);
+    _golpesPendientes.clear();
+    for (var p in pendientes) {
+      _sincronizarGolpeBackground(p['booking_id'], p['hole_number'], p['strokes']);
+    }
+  }
+
+  // Colores PDF de cada tee
+  static const Map<String, PdfColor> _kPdfTeeColors = {
+    'Doradas': PdfColors.amber,
+    'Negras':  PdfColor.fromInt(0xFF212121),
+    'Azules':  PdfColors.blue800,
+    'Blancas': PdfColors.grey200,
+    'Grises':  PdfColors.grey500,
+    'Verdes':  PdfColors.green800,
+  };
+  static const Map<String, PdfColor> _kPdfTeeTxtColors = {
+    'Doradas': PdfColors.black,
+    'Negras':  PdfColors.white,
+    'Azules':  PdfColors.white,
+    'Blancas': PdfColors.black,
+    'Grises':  PdfColors.white,
+    'Verdes':  PdfColors.white,
+  };
+
+  pw.Widget _pdfHoyo(int holeNum) {
+    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
+    final yards = kYardasElEncanto[holeNum] ?? {};
+    final p0holes = playersData.isNotEmpty ? playersData[0]['holes'] as List : [];
+    final holeInfo0 = p0holes.isNotEmpty ? p0holes.firstWhere((h) => h['hole'] == holeNum, orElse: () => {'par': 4, 'stroke_index': holeNum}) : {'par': 4, 'stroke_index': holeNum};
+    final par = (holeInfo0['par'] ?? 4) as int;
+    final si  = (holeInfo0['stroke_index'] ?? holeNum) as int;
+
+    // Celdas de tee con yardajes
+    final teeCells = teeNames.map((tee) {
+      final bg  = _kPdfTeeColors[tee]!;
+      final txt = _kPdfTeeTxtColors[tee]!;
+      return pw.Container(
+        width: 38, height: 20,
+        color: bg,
+        alignment: pw.Alignment.center,
+        child: pw.Text('${yards[tee] ?? '-'}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)),
+      );
+    }).toList();
+
+    // Celdas de jugadores
+    final playerCells = playersData.map((p) {
+      final holeData = (p['holes'] as List).firstWhere((h) => h['hole'] == holeNum, orElse: () => {});
+      final strokes = holeData['strokes'];
+      final ch = _hcpParaJugador(p);
+      String scoreText = '-';
+      String subText = '';
+      if (strokes != null) {
+        final neto = _calcularNeto(strokes as int, ch, si);
+        final pts  = _calcularStableford(neto, par);
+        scoreText = '$strokes';
+        subText   = 'N:$neto · ${pts}pts';
+      }
+      return pw.Container(
+        width: 62, height: 20,
+        decoration: pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+        alignment: pw.Alignment.center,
+        child: strokes != null
+          ? pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+              pw.Text(scoreText, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+              pw.Text(subText, style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700)),
+            ])
+          : pw.Text('-', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey400)),
+      );
+    }).toList();
+
+    final rowBg = holeNum.isOdd ? PdfColors.white : PdfColors.grey50;
+    return pw.Container(
+      color: rowBg,
+      child: pw.Row(children: [
+        // Número hoyo
+        pw.Container(width: 24, height: 20, alignment: pw.Alignment.center,
+          child: pw.Text('$holeNum', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+        // Tees
+        ...teeCells,
+        // Par
+        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
+          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
+          child: pw.Text('$par', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+        // SI (HCP hoyo)
+        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
+          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+          child: pw.Text('$si', style: const pw.TextStyle(fontSize: 8, color: PdfColors.orange))),
+        // Jugadores
+        ...playerCells,
+      ]),
+    );
+  }
+
+  pw.Widget _pdfTotalesRow(List<int> holes, String label) {
+    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
+    final totYards = teeNames.map((tee) {
+      int sum = 0;
+      for (final h in holes) { sum += kYardasElEncanto[h]?[tee] ?? 0; }
+      return sum;
+    }).toList();
+    final parSum = holes.fold<int>(0, (s, h) {
+      final p0holes = playersData.isNotEmpty ? playersData[0]['holes'] as List : [];
+      final hd = p0holes.isNotEmpty ? p0holes.firstWhere((hh) => hh['hole'] == h, orElse: () => {'par': 4}) : {'par': 4};
+      return s + (hd['par'] as int? ?? 4);
+    });
+
+    final playerTotCells = playersData.map((p) {
+      int gross = 0, pts = 0;
+      for (final h in holes) {
+        final hd = (p['holes'] as List).firstWhere((hh) => hh['hole'] == h, orElse: () => {});
+        if (hd['strokes'] != null) {
+          final si = (hd['stroke_index'] ?? hd['hole']) as int;
+          final par = (hd['par'] ?? 4) as int;
+          final g = hd['strokes'] as int;
+          final neto = _calcularNeto(g, _hcpParaJugador(p), si);
+          gross += g;
+          pts += _calcularStableford(neto, par);
+        }
+      }
+      return pw.Container(
+        width: 62, height: 20,
+        decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
+        alignment: pw.Alignment.center,
+        child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+          pw.Text(gross > 0 ? '$gross' : '-', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+          if (gross > 0) pw.Text('${pts}pts', style: const pw.TextStyle(fontSize: 6, color: PdfColors.orange)),
+        ]),
+      );
+    }).toList();
+
+    return pw.Container(
+      color: PdfColors.green100,
+      child: pw.Row(children: [
+        pw.Container(width: 24, height: 20, alignment: pw.Alignment.center,
+          child: pw.Text(label, style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+        ...teeNames.asMap().entries.map((e) {
+          final tee = e.key < teeNames.length ? teeNames[e.key] : '';
+          final bg  = _kPdfTeeColors[tee] ?? PdfColors.grey200;
+          final txt = _kPdfTeeTxtColors[tee] ?? PdfColors.black;
+          return pw.Container(width: 38, height: 20, color: bg, alignment: pw.Alignment.center,
+            child: pw.Text('${totYards[e.key]}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)));
+        }),
+        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
+          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
+          child: pw.Text('$parSum', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+        pw.Container(width: 20, height: 20, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5)))),
+        ...playerTotCells,
+      ]),
+    );
+  }
+
+  Future<pw.Document> _generarPDFScorecard() async {
+    final doc = pw.Document();
+    final fecha = DateTime.now();
+    final fechaStr = '${fecha.day.toString().padLeft(2,'0')}/${fecha.month.toString().padLeft(2,'0')}/${fecha.year}';
+    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
+
+    // ── ENCABEZADO reutilizable ──────────────────────────────
+    pw.Widget buildHeader() {
+      return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('El Encanto Country Club',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
+            pw.Text('Tarjeta de Score Oficial  ·  $fechaStr  ·  ${widget.timeString} hrs',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          ]),
+          // Resumen jugadores
+          pw.Row(children: playersData.map((p) {
+            final tee = _teeDeJugador(p);
+            final ch  = _hcpParaJugador(p);
+            final hi  = p['handicap_index'] != null ? (p['handicap_index'] as num).toStringAsFixed(1) : '-';
+            final teeColor = _kPdfTeeColors[tee] ?? PdfColors.grey300;
+            final teeTxt   = _kPdfTeeTxtColors[tee] ?? PdfColors.black;
+            return pw.Container(
+              margin: const pw.EdgeInsets.only(left: 8),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.green800, width: 0.5),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+              ),
+              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text(p['name'] ?? '', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                pw.Row(children: [
+                  pw.Container(width: 10, height: 10, decoration: pw.BoxDecoration(color: teeColor, shape: pw.BoxShape.circle)),
+                  pw.SizedBox(width: 4),
+                  pw.Text('$tee  |  HI: $hi  |  HCP: $ch',
+                    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                ]),
+              ]),
+            );
+          }).toList()),
+        ]),
+        pw.SizedBox(height: 4),
+        pw.Divider(color: PdfColors.green800, thickness: 1),
+        pw.SizedBox(height: 4),
+      ]);
+    }
+
+    // ── CABECERA DE COLUMNAS ─────────────────────────────────
+    pw.Widget buildColHeader() {
+      return pw.Container(
+        color: PdfColors.green900,
+        child: pw.Row(children: [
+          pw.Container(width: 24, height: 18, alignment: pw.Alignment.center,
+            child: pw.Text('H', style: pw.TextStyle(fontSize: 8, color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
+          ...teeNames.map((tee) => pw.Container(width: 38, height: 18,
+            color: _kPdfTeeColors[tee],
+            alignment: pw.Alignment.center,
+            child: pw.Text(tee.substring(0, 3).toUpperCase(),
+              style: pw.TextStyle(fontSize: 7, color: _kPdfTeeTxtColors[tee], fontWeight: pw.FontWeight.bold)))),
+          pw.Container(width: 20, height: 18, alignment: pw.Alignment.center,
+            child: pw.Text('PAR', style: pw.TextStyle(fontSize: 7, color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
+          pw.Container(width: 20, height: 18, alignment: pw.Alignment.center,
+            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey600, width: 0.5))),
+            child: pw.Text('HCP', style: pw.TextStyle(fontSize: 7, color: PdfColors.amber, fontWeight: pw.FontWeight.bold))),
+          ...playersData.map((p) => pw.Container(width: 62, height: 18,
+            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey600, width: 0.5))),
+            alignment: pw.Alignment.center,
+            child: pw.Text((p['name'] as String? ?? '').split(' ').first,
+              style: pw.TextStyle(fontSize: 8, color: PdfColors.white, fontWeight: pw.FontWeight.bold)))),
+        ]),
+      );
+    }
+
+    // ── FILA DE RATING/SLOPE ────────────────────────────────
+    pw.Widget buildRatingRow() {
+      return pw.Container(
+        color: PdfColors.grey100,
+        child: pw.Row(children: [
+          pw.Container(width: 24, height: 14, alignment: pw.Alignment.center,
+            child: pw.Text('R/S', style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700))),
+          ...teeNames.map((tee) {
+            final data = kTeesElEncanto[tee]!;
+            return pw.Container(width: 38, height: 14, alignment: pw.Alignment.center,
+              child: pw.Text('${data['rating']}/${data['slope']}',
+                style: const pw.TextStyle(fontSize: 5.5, color: PdfColors.grey700)));
+          }),
+          pw.Container(width: 20, height: 14),
+          pw.Container(width: 20, height: 14),
+          ...playersData.map((_) => pw.Container(width: 62, height: 14)),
+        ]),
+      );
+    }
+
+    // ── FILA TOTAL GENERAL ──────────────────────────────────
+    pw.Widget buildTotalRow() {
+      final allHoles = List.generate(18, (i) => i + 1);
+      final teeNames2 = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
+      final totYards = teeNames2.map((tee) =>
+        allHoles.fold<int>(0, (s, h) => s + (kYardasElEncanto[h]?[tee] ?? 0))).toList();
+
+      return pw.Container(
+        color: PdfColors.green200,
+        child: pw.Row(children: [
+          pw.Container(width: 24, height: 22, alignment: pw.Alignment.center,
+            child: pw.Text('TOT', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+          ...teeNames2.asMap().entries.map((e) {
+            final tee = teeNames2[e.key];
+            final bg  = _kPdfTeeColors[tee]!;
+            final txt = _kPdfTeeTxtColors[tee]!;
+            return pw.Container(width: 38, height: 22, color: bg, alignment: pw.Alignment.center,
+              child: pw.Text('${totYards[e.key]}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)));
+          }),
+          pw.Container(width: 20, height: 22, alignment: pw.Alignment.center,
+            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
+            child: pw.Text('72', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+          pw.Container(width: 20, height: 22, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5)))),
+          ...playersData.map((p) {
+            int gross = 0, pts = 0;
+            for (var h in p['holes']) {
+              if (h['strokes'] != null) {
+                final si = (h['stroke_index'] ?? h['hole']) as int;
+                final par = (h['par'] ?? 4) as int;
+                final g = h['strokes'] as int;
+                gross += g;
+                pts += _calcularStableford(_calcularNeto(g, _hcpParaJugador(p), si), par);
+              }
+            }
+            final ch   = _hcpParaJugador(p);
+            final neto = gross > 0 ? gross - ch : 0;
+            return pw.Container(width: 62, height: 22,
+              decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
+              alignment: pw.Alignment.center,
+              child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+                pw.Text(gross > 0 ? 'G:$gross  N:$neto' : '-',
+                  style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
+                if (gross > 0) pw.Text('Stableford: ${pts}pts',
+                  style: pw.TextStyle(fontSize: 6.5, color: PdfColors.orange, fontWeight: pw.FontWeight.bold)),
+              ]),
+            );
+          }),
+        ]),
+      );
+    }
+
+    // ── FILA HCP / NETO FINAL ───────────────────────────────
+    pw.Widget buildHcpNetoRow() {
+      return pw.Column(children: [
+        // HCP
+        pw.Container(
+          color: PdfColors.blue50,
+          child: pw.Row(children: [
+            pw.Container(width: 24 + 38*6 + 20 + 20, height: 18, alignment: pw.Alignment.centerRight,
+              padding: const pw.EdgeInsets.only(right: 8),
+              child: pw.Text('HANDICAP CANCHA:', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900))),
+            ...playersData.map((p) => pw.Container(width: 62, height: 18,
+              decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+              alignment: pw.Alignment.center,
+              child: pw.Text('${_hcpParaJugador(p)}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900)))),
+          ]),
+        ),
+        // NETO
+        pw.Container(
+          color: PdfColors.green50,
+          child: pw.Row(children: [
+            pw.Container(width: 24 + 38*6 + 20 + 20, height: 18, alignment: pw.Alignment.centerRight,
+              padding: const pw.EdgeInsets.only(right: 8),
+              child: pw.Text('SCORE NETO:', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
+            ...playersData.map((p) {
+              int gross = 0;
+              for (var h in p['holes']) { if (h['strokes'] != null) gross += h['strokes'] as int; }
+              final neto = gross > 0 ? gross - _hcpParaJugador(p) : 0;
+              return pw.Container(width: 62, height: 18,
+                decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+                alignment: pw.Alignment.center,
+                child: pw.Text(gross > 0 ? '$neto' : '-',
+                  style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)));
+            }),
+          ]),
+        ),
+      ]);
+    }
+
+    // ── FIRMAS ───────────────────────────────────────────────
+    pw.Widget buildFirmas() {
+      return pw.Column(children: [
+        pw.SizedBox(height: 16),
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Text('FECHA: $fechaStr', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          pw.Text('Generado por TeeClub', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey400)),
+        ]),
+        pw.SizedBox(height: 12),
+        pw.Row(children: playersData.map((p) {
+          final signedRaw = p['signed_at'];
+          String? firmaLabel;
+          if (signedRaw != null) {
+            final dt = DateTime.tryParse(signedRaw.toString())?.toLocal();
+            if (dt != null) {
+              firmaLabel = 'Firmado por ${p['name'] ?? ''}\nel ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
+            } else {
+              firmaLabel = 'Firmado por ${p['name'] ?? ''}';
+            }
+          }
+          return pw.Expanded(
+            child: pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+              child: pw.Column(children: [
+                pw.Container(
+                  width: double.infinity,
+                  padding: const pw.EdgeInsets.all(6),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: firmaLabel != null ? PdfColors.green800 : PdfColors.grey400, width: firmaLabel != null ? 1.5 : 0.5),
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                    color: firmaLabel != null ? PdfColors.green50 : PdfColors.grey100,
+                  ),
+                  child: firmaLabel != null
+                    ? pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+                        pw.Text('✓', style: pw.TextStyle(fontSize: 14, color: PdfColors.green800, fontWeight: pw.FontWeight.bold)),
+                        pw.SizedBox(height: 2),
+                        pw.Text(firmaLabel, style: const pw.TextStyle(fontSize: 7, color: PdfColors.green900), textAlign: pw.TextAlign.center),
+                      ])
+                    : pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+                        pw.SizedBox(height: 20),
+                        pw.Text(p['name'] ?? '', style: const pw.TextStyle(fontSize: 9), textAlign: pw.TextAlign.center),
+                        pw.Text('Pendiente de firma', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600), textAlign: pw.TextAlign.center),
+                      ]),
+                ),
+              ]),
+            ),
+          );
+        }).toList()),
+      ]);
+    }
+
+    // ── PÁGINA 1: FRENTE (hoyos 1-9) ────────────────────────
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a4.landscape,
+      margin: const pw.EdgeInsets.all(20),
+      build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        buildHeader(),
+        buildColHeader(),
+        buildRatingRow(),
+        pw.Container(decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+          child: pw.Column(children: List.generate(9, (i) => _pdfHoyo(i + 1)))),
+        _pdfTotalesRow(List.generate(9, (i) => i + 1), 'IDA'),
+      ]),
+    ));
+
+    // ── PÁGINA 2: VUELTA (hoyos 10-18) + TOTALES + FIRMAS ──
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a4.landscape,
+      margin: const pw.EdgeInsets.all(20),
+      build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        buildHeader(),
+        buildColHeader(),
+        buildRatingRow(),
+        pw.Container(decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
+          child: pw.Column(children: List.generate(9, (i) => _pdfHoyo(i + 10)))),
+        _pdfTotalesRow(List.generate(9, (i) => i + 10), 'VTA'),
+        buildTotalRow(),
+        pw.SizedBox(height: 4),
+        buildHcpNetoRow(),
+        buildFirmas(),
+      ]),
+    ));
+
+    return doc;
+  }
+
+  Future<void> _firmarTarjeta() async {
+    showDialog(context: context, barrierDismissible: false,
+        builder: (context) => const Center(child: CircularProgressIndicator(color: Colors.white)));
+    try {
+      final response = await http.post(
+        Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/sign'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'tee_time_id': widget.teeTimeId, 'user_id': widget.currentUserId}),
+      );
+      final responseData = json.decode(response.body);
+      if (mounted) Navigator.pop(context);
+      if (response.statusCode == 200 && responseData['success']) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✅ ¡Firmado! Compartiendo tarjeta...'), backgroundColor: Colors.green));
+        }
+        // Refrescar para obtener el signed_at actualizado
+        await _fetchScorecard(isSilent: true);
+        // Generar y compartir PDF con todas las firmas hasta ahora
+        final pdfDoc = await _generarPDFScorecard();
+        final pdfBytes = await pdfDoc.save();
+        await Printing.sharePdf(bytes: pdfBytes, filename: 'Scorecard_ElEncanto_${widget.teeTimeId}.pdf');
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(responseData['error'] ?? 'Error firmando'), backgroundColor: Colors.red));
+        }
+      }
+    } catch (e) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+      }
+    }
+  }
+
+  void _mostrarDialogoFirma() {
+    bool aceptoTerminos = false;
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(builder: (context, setStateModal) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Text('Firmar mi Tarjeta', textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Al firmar confirmas que tus scores son correctos. Se enviará la tarjeta por email a todo el grupo con tu firma.\n',
+                    textAlign: TextAlign.justify),
+                Container(
+                  decoration: BoxDecoration(
+                      color: aceptoTerminos ? Colors.green[50] : Colors.orange[50],
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: aceptoTerminos ? Colors.green.shade300 : Colors.orange.shade300)),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    child: CheckboxListTile(
+                      activeColor: const Color(0xFF1B5E20),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      title: const Text('Confirmo que mis scores son correctos y completos.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      value: aceptoTerminos,
+                      onChanged: (v) => setStateModal(() => aceptoTerminos = v ?? false),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context),
+                  child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: aceptoTerminos ? const Color(0xFF1B5E20) : Colors.grey,
+                    foregroundColor: Colors.white),
+                icon: const Icon(Icons.draw, size: 16),
+                label: const Text('FIRMAR'),
+                onPressed: aceptoTerminos ? () { Navigator.pop(context); _firmarTarjeta(); } : null,
+              ),
+            ],
+          );
+        });
+      },
+    );
+  }
+
+  // Mapa de tee por jugador (userId -> nombre del tee)
+  final Map<int, String> _teePorJugador = {};
+  // Set de userIds cuyo tee ya fue confirmado (bloqueado)
+  final Set<int> _teesConfirmados = {};
+
+  String _teeDeJugador(dynamic player) {
+    final uid = (player['user_id'] as num?)?.toInt() ?? 0;
+    return _teePorJugador[uid] ?? 'Blancas';
+  }
+
+  int _hcpParaJugador(dynamic player) {
+    if (player['handicap_index'] == null) return 0;
+    final hi = (player['handicap_index'] as num).toDouble();
+    return calcularCourseHcp(hi, _teeDeJugador(player));
+  }
+
+  void _mostrarSelectorTeeJugador(dynamic player) {
+    if (widget.soloLectura) return;
+    final uid = (player['user_id'] as num?)?.toInt() ?? 0;
+    // Si el tee ya fue confirmado, no permitir cambio
+    if (_teesConfirmados.contains(uid)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('🔒 Tee confirmado — no se puede cambiar'), duration: Duration(seconds: 2)),
+      );
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Tee de ${player['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        content: Wrap(
+          spacing: 16, runSpacing: 12,
+          alignment: WrapAlignment.center,
+          children: kTeesElEncanto.entries.map((entry) {
+            final nombre = entry.key;
+            final color  = entry.value['color'] as Color;
+            final seleccionado = (_teePorJugador[uid] ?? 'Blancas') == nombre;
+            final hi = player['handicap_index'] != null ? (player['handicap_index'] as num).toDouble() : 0.0;
+            final hcp = calcularCourseHcp(hi, nombre);
+            return GestureDetector(
+              onTap: () {
+                setState(() => _teePorJugador[uid] = nombre);
+                _globalTeesPartida['${widget.teeTimeId}_$uid'] = nombre;
+                Navigator.pop(context);
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: seleccionado ? 44 : 36, height: seleccionado ? 44 : 36,
+                    decoration: BoxDecoration(
+                      color: color, shape: BoxShape.circle,
+                      border: Border.all(color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300, width: seleccionado ? 3 : 1.5),
+                      boxShadow: seleccionado ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)] : [],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(nombre, style: TextStyle(fontSize: 10, fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal, color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                  Text('Hcp $hcp', style: TextStyle(fontSize: 9, color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey)))],
+      ),
+    );
+  }
+
+  int _calcularNeto(int gross, int courseHandicap, int strokeIndex) { int baseStrokes = courseHandicap ~/ 18; int extraStrokes = courseHandicap % 18; int strokesReceived = baseStrokes + (strokeIndex <= extraStrokes ? 1 : 0); return gross - strokesReceived; }
+  int _calcularStableford(int net, int par) { int puntos = 2 - (net - par); return puntos < 0 ? 0 : puntos; }
+
+  void _mostrarDialogoGolpes(dynamic player, dynamic holeData) {
+    if (widget.soloLectura) return;
+    int currentStrokes = holeData['strokes'] ?? holeData['par']; bool hasScore = holeData['strokes'] != null;
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), title: Text('Hoyo ${holeData['hole']} - Par ${holeData['par']}', textAlign: TextAlign.center),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [Text(player['name'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))), const SizedBox(height: 20), Row(mainAxisAlignment: MainAxisAlignment.center, children: [IconButton(icon: const Icon(Icons.remove_circle, size: 40, color: Colors.orange), onPressed: () => setModalState(() { if (currentStrokes > 1) currentStrokes--; })), const SizedBox(width: 20), Text('$currentStrokes', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)), const SizedBox(width: 20), IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF1B5E20)), onPressed: () => setModalState(() { currentStrokes++; }))])],
+              ),
+              actionsAlignment: hasScore ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
+              actions: [
+                if (hasScore) 
+                  IconButton(
+                    icon: const Icon(Icons.delete, color: Colors.red), 
+                    onPressed: () { 
+                      Navigator.pop(context); 
+                      _guardarGolpeOptimista(player, holeData, null); // Enviamos null para borrar
+                    }
+                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min, 
+                  children: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))), 
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white), 
+                      onPressed: () { 
+                        Navigator.pop(context); 
+                        _guardarGolpeOptimista(player, holeData, currentStrokes); 
+                      }, 
+                      child: const Text('GUARDAR')
+                    )
+                  ]
+                )
+              ],
+            );
+          }
+        );
+      }
+    );
+  }
+  
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: TeeClubAppBar(
+        titulo: 'Score: ${widget.timeString} hrs',
+        botonesExtra: [
+          IconButton(icon: const Icon(Icons.leaderboard), tooltip: 'Ver Leaderboard', onPressed: () => Navigator.pushNamed(context, '/torneo')),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: () => _fetchScorecard(isSilent: false))
+        ],
+      ),
+      body: isLoading ? const Center(child: CircularProgressIndicator()) : Column(
+            children: [
+              FutureBuilder<Map<String, dynamic>?>(
+                future: _weatherFuture,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData || snapshot.data == null) return const SizedBox.shrink();
+                  final w = snapshot.data!;
+                  return Container(padding: const EdgeInsets.symmetric(vertical: 6), color: Colors.lightBlue[50], child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${w['icon']} ${w['temp']}°C', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), const SizedBox(width: 16), const Icon(Icons.air, size: 14, color: Colors.blueGrey), const SizedBox(width: 4), Text('Viento: ${w['wind_speed']} km/h ${w['wind_direction']}', style: TextStyle(color: Colors.blueGrey[800], fontWeight: FontWeight.w500, fontSize: 13))]));
+                },
+              ),
+              Expanded(
+                child: InteractiveViewer(
+                  minScale: 1.0, maxScale: 3.5, panEnabled: true, 
+                  child: Column(
+                    children: [
+                      Container(
+                        color: const Color(0xFFE8F5E9), padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 45, child: Text('Hoyo', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13))), const SizedBox(width: 30, child: Text('Par', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13))), const SizedBox(width: 30, child: Text('Hcp', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
+                            ...playersData.map((p) {
+                              final uid = (p['user_id'] as num?)?.toInt() ?? 0;
+                              final confirmado = _teesConfirmados.contains(uid);
+                              return Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _mostrarSelectorTeeJugador(p),
+                                  child: Column(children: [
+                                    Padding(padding: const EdgeInsets.symmetric(horizontal: 2.0), child: FittedBox(fit: BoxFit.scaleDown, child: Text(p['name'], style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))))),
+                                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                      Container(width: 8, height: 8, decoration: BoxDecoration(color: kTeesElEncanto[_teeDeJugador(p)]?['color'] ?? Colors.grey, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
+                                      const SizedBox(width: 3),
+                                      Text('Hcp: ${_hcpParaJugador(p)}', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                      if (confirmado) ...[
+                                        const SizedBox(width: 3),
+                                        const Icon(Icons.lock, size: 9, color: Color(0xFF1B5E20)),
+                                      ],
+                                    ]),
+                                  ]),
+                                ),
+                              );
+                            }),
+                          ]
+                        )
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              ...List.generate(18, (index) {
+                                int holeNumber = index + 1; 
+                                int par = playersData.isNotEmpty ? (playersData[0]['holes'].firstWhere((h) => h['hole'] == holeNumber)['par'] ?? 4) : 4; 
+                                int strokeIndex = playersData.isNotEmpty ? (playersData[0]['holes'].firstWhere((h) => h['hole'] == holeNumber)['stroke_index'] ?? holeNumber) : holeNumber;
+                                
+                                return Container(
+                                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade300))),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 45, 
+                                        child: InkWell(
+                                          onTap: () {
+                                            if (widget.soloLectura) return;
+                                            // Intentamos sacar los datos de la nube, si fallan, inyectamos los de rescate
+                                            final holeData = _topografiaCancha[holeNumber] ?? {
+                                              'hole_number': holeNumber,
+                                              'green_lat': 13.6215,
+                                              'green_lng': -89.2842
+                                            };
+
+                                            final currentP = playersData.cast<dynamic>().firstWhere(
+                                              (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+                                              orElse: () => null,
+                                            );
+                                            final yaFirmoActual = currentP != null && currentP['signed_at'] != null;
+                                            Navigator.push(context, MaterialPageRoute(
+                                              builder: (context) => HoleGpsScreen(
+                                                holeNumber: holeNumber,
+                                                holeData: holeData,
+                                                topografiaCancha: _topografiaCancha,
+                                                playersData: playersData,
+                                                totalHoyos: 18,
+                                                tarjetaYaFirmada: yaFirmoActual,
+                                                onGuardarGolpe: _guardarGolpeOptimista,
+                                                teeTimeId: widget.teeTimeId,
+                                                currentUserId: widget.currentUserId,
+                                              )
+                                            ));
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                            child: Column(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Text('$holeNumber', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                                const SizedBox(height: 2),
+                                                Icon(
+                                                  Icons.location_on, 
+                                                  size: 14, 
+                                                  color: _topografiaCancha.containsKey(holeNumber) ? Colors.green : Colors.orange
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        )
+                                      ), 
+                                      SizedBox(width: 30, child: Text('$par', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))), 
+                                      SizedBox(width: 30, child: Text('$strokeIndex', textAlign: TextAlign.center, style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold))),
+                                      
+                                      ...playersData.map((p) {
+                                        final holeData = p['holes'].firstWhere((h) => h['hole'] == holeNumber); final hasScore = holeData['strokes'] != null;
+                                        int? neto; int? pts;
+                                        if (hasScore) { int ch = _hcpParaJugador(p); int currentStrokeIndex = holeData['stroke_index'] ?? holeNumber; neto = _calcularNeto(holeData['strokes'], ch, currentStrokeIndex); pts = _calcularStableford(neto, holeData['par'] ?? 4); }
+                                        return Expanded(
+                                          child: InkWell(
+                                            onTap: () => _mostrarDialogoGolpes(p, holeData),
+                                            child: Container(
+                                              alignment: Alignment.center, margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), padding: const EdgeInsets.symmetric(vertical: 4),
+                                              decoration: BoxDecoration(color: hasScore ? Colors.white : Colors.grey[100], borderRadius: BorderRadius.circular(8), border: Border.all(color: hasScore ? const Color(0xFF1B5E20) : Colors.transparent)),
+                                              child: hasScore ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${holeData['strokes']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), FittedBox(fit: BoxFit.scaleDown, child: Text('N:$neto | ${pts}pts', style: const TextStyle(fontSize: 10, color: Colors.grey)))]) : const Text('-', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 16)),
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                                );
+                              }),
+                              Container(
+                                color: Colors.grey[200], padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(width: 45, child: Text('TOT', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))), const SizedBox(width: 30, child: Text('72', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))), const SizedBox(width: 30, child: Text('-', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12))),
+                                    ...playersData.map((p) {
+                                      int totalGross = 0; int totalNet = 0; int totalPts = 0; int ch = _hcpParaJugador(p);
+                                      for (var hole in p['holes']) { if (hole['strokes'] != null) { int gross = hole['strokes']; int par = hole['par'] ?? 4; int currentStrokeIndex = hole['stroke_index'] ?? hole['hole']; int neto = _calcularNeto(gross, ch, currentStrokeIndex); totalGross += gross; totalNet += neto; totalPts += _calcularStableford(neto, par); } }
+                                      return Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [FittedBox(fit: BoxFit.scaleDown, child: Text('G:$totalGross', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))), FittedBox(fit: BoxFit.scaleDown, child: Text('N:$totalNet', style: const TextStyle(color: Colors.blue, fontSize: 11))), FittedBox(fit: BoxFit.scaleDown, child: Text('P:$totalPts', style: const TextStyle(color: Colors.orange, fontSize: 11, fontWeight: FontWeight.bold)))]));
+                                    }),
+                                  ]
+                                )
+                              )
+                            ],
+                          ),
+                        )
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 4, offset: const Offset(0, -2))],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Estado de firmas de cada jugador
+                    ...playersData.map((p) {
+                      final signedRaw = p['signed_at'];
+                      final name = p['name'] ?? '';
+                      if (signedRaw != null) {
+                        final dt = DateTime.tryParse(signedRaw.toString())?.toLocal();
+                        final label = dt != null
+                          ? 'Firmado por $name el ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}'
+                          : 'Firmado por $name';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Row(children: [
+                            const Icon(Icons.verified, size: 13, color: Color(0xFF1B5E20)),
+                            const SizedBox(width: 5),
+                            Expanded(child: Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF1B5E20), fontWeight: FontWeight.w500))),
+                          ]),
+                        );
+                      } else {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Row(children: [
+                            Icon(Icons.edit_outlined, size: 13, color: Colors.grey.shade400),
+                            const SizedBox(width: 5),
+                            Text('$name — pendiente de firma', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                          ]),
+                        );
+                      }
+                    }),
+                    const SizedBox(height: 8),
+                    // Botón solo para el usuario actual si no ha firmado
+                    // (oculto en modo solo lectura: Tarjetas Historial solo consulta)
+                    if (!widget.soloLectura)
+                    Builder(builder: (ctx) {
+                      final currentP = playersData.cast<dynamic>().firstWhere(
+                        (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+                        orElse: () => null,
+                      );
+                      if (currentP == null) return const SizedBox.shrink();
+                      final yaFirmo = currentP['signed_at'] != null;
+                      if (yaFirmo) {
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.green.shade50,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.green.shade300),
+                          ),
+                          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(Icons.verified_user, color: Color(0xFF1B5E20), size: 18),
+                            SizedBox(width: 8),
+                            Text('Tu firma está registrada', style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold, fontSize: 14)),
+                          ]),
+                        );
+                      }
+                      return SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.blue[800], foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.draw),
+                          label: const Text('✍️  FIRMAR MI TARJETA', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5)),
+                          onPressed: _mostrarDialogoFirma,
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+    );
+  }
+}

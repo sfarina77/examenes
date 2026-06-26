@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "626760352198",
+    "project_id": "paragon-golf-dev",
+    "storage_bucket": "paragon-golf-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:626760352198:android:d78897c1753b9f6ecfb2c7",
+        "android_client_info": {
+          "package_name": "com.example.paragon_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCNyX_J3v5GTxeF6N5iPSMSE075JKfAZps"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
