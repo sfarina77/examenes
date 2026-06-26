@@ -1688,29 +1688,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     child: const Text('📝', style: TextStyle(fontSize: 18)),
                   ),
                 ],
-                // ✨ INYECTADO: Match Play (1v1) + Apuestas Nassau (Front/Back/Total).
-                // Solo aparece si la pantalla tiene el tee_time_id del grupo —
-                // permite armar parejas y ver el resultado en vivo desde el
-                // celular, sin depender de que el admin lo haya configurado
-                // de antemano (sirve igual si es un twosome o foursome suelto).
-                if (widget.teeTimeId != null) ...[
-                  const SizedBox(height: 10),
-                  FloatingActionButton(
-                    mini: true, heroTag: "btn_match_play",
-                    backgroundColor: Colors.black87,
-                    onPressed: _mostrarDialogoMatchPlayApuestas,
-                    child: const Text('⚔️', style: TextStyle(fontSize: 18)),
-                  ),
-                  // ✨ INYECTADO: Medal Play / Skins — botón para ver el resultado
-                  // en vivo durante la ronda, espejo del que vive en Mis Reservas.
-                  const SizedBox(height: 10),
-                  FloatingActionButton(
-                    mini: true, heroTag: "btn_apuestas_grupales",
-                    backgroundColor: Colors.black87,
-                    onPressed: _mostrarDialogoApuestasGrupales,
-                    child: const Text('🎲', style: TextStyle(fontSize: 18)),
-                  ),
-                ],
+                // ✨ QUITADO (26/jun): los botones de Match Play (⚔️) y Apuestas
+                // Grupales (🎲) volvieron a aparecer en GPS sin aportar valor ahí
+                // (el armado de parejas/apuestas vive en "Mis Reservas"). Se quitan
+                // los accesos directos de esta pantalla; el código de los diálogos
+                // (_mostrarDialogoMatchPlayApuestas / _mostrarDialogoApuestasGrupales)
+                // se deja intacto más abajo por si se quiere reconectar desde otra
+                // pantalla más adelante.
               ],
             ),
           ),

@@ -210,11 +210,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 32),
                     SizedBox(width: double.infinity, height: 55, child: ElevatedButton(onPressed: _isLoading ? null : _iniciarSesion, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('INICIAR SESIÓN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
                     const SizedBox(height: 16),
+                    // ✨ SIMPLIFICADO (26/jun): un solo botón claro para "olvidé mi
+                    // contraseña", usando el PIN por correo que ya existe en el
+                    // backend (no hay todavía un flujo de "reset password" real;
+                    // ver nota al usuario).
                     TextButton(
-                      onPressed: () => setState(() { _isOtpMode = true; _otpSent = false; }), 
-                      child: const Text('¿Olvidaste tu contraseña o eres invitado?\nEntrar con PIN', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold))
+                      onPressed: () => setState(() { _isOtpMode = true; _otpSent = false; }),
+                      child: const Text('¿Olvidaste tu contraseña?\nIngresa con PIN', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold))
                     )
-                  ] 
+                  ]
                   else ...[
                     if (_otpSent) ...[
                       TextField(
@@ -241,29 +245,33 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 40),
                   const Divider(),
                   const SizedBox(height: 10),
-                  
+
                   TextButton.icon(
                     onPressed: () => Navigator.pushNamed(context, '/leaderboard'),
                     icon: const Icon(Icons.tv, color: Colors.blueGrey),
                     label: const Text('PANTALLA: LEADERBOARD DIARIO', style: TextStyle(color: Colors.blueGrey, fontWeight: FontWeight.bold, fontSize: 13)),
                   ),
+                  const SizedBox(height: 6),
 
-                  TextButton.icon(
-                    onPressed: () => Navigator.pushNamed(context, '/registro-invitacion'),
-                    icon: const Icon(Icons.mail_outline, color: Color(0xFF1B5E20)),
-                    label: const Text('¿TIENES UN CÓDIGO DE INVITACIÓN DEL CLUB? REGÍSTRATE AQUÍ', style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold, fontSize: 12)),
-                  ),
-
-                  TextButton.icon(
-                    onPressed: () => Navigator.pushNamed(context, '/registro-socio'),
-                    icon: const Icon(Icons.badge_outlined, color: Color(0xFF1B5E20)),
-                    label: const Text('¿ERES SOCIO Y NO TIENES CONTRASEÑA? CREA TU ACCESO AQUÍ', style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold, fontSize: 12)),
-                  ),
-
+                  // ✨ SIMPLIFICADO (26/jun): un solo botón principal de "invitado"
+                  // (pedido explícito: usuario+password, invitado, y recuperar
+                  // contraseña/PIN — nada más en esta pantalla).
                   TextButton.icon(
                     onPressed: () => Navigator.pushNamed(context, '/registro'),
                     icon: const Icon(Icons.person_add_alt_1, color: Colors.orange),
-                    label: const Text('¿ERES INVITADO O STAFF? REGÍSTRATE AQUÍ', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
+                    label: const Text('¿ERES INVITADO? REGÍSTRATE AQUÍ', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+
+                  const SizedBox(height: 4),
+                  // ✨ Flujos de socio (código de invitación / GHIN sin password)
+                  // se dejan disponibles pero discretos, no como botones grandes.
+                  TextButton(
+                    onPressed: () => Navigator.pushNamed(context, '/registro-socio'),
+                    child: const Text('¿Eres socio y no tienes contraseña?', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pushNamed(context, '/registro-invitacion'),
+                    child: const Text('¿Tienes un código de invitación del club?', style: TextStyle(color: Colors.grey, fontSize: 12)),
                   ),
                   const SizedBox(height: 20),
                 ],

@@ -21,6 +21,8 @@ import 'eventos_screen.dart';
 import 'tarjetas_historial_screen.dart';
 import 'cart_screen.dart';
 import 'emergency_screen.dart';
+import 'socio_register_screen.dart';
+import 'socio_invitacion_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,12 +44,18 @@ class ParagonApp extends StatelessWidget {
       ),
       initialRoute: '/',
       routes: {
-        '/': (context) => const LoginScreen(), 
-        '/leaderboard': (context) => const LiveLeaderboardScreen(), 
-        '/torneo': (context) => const LeaderboardEmpresasScreen(), 
+        '/': (context) => const LoginScreen(),
+        '/leaderboard': (context) => const LiveLeaderboardScreen(),
+        '/torneo': (context) => const LeaderboardEmpresasScreen(),
         '/registro': (context) => const StaffRegisterScreen(),
+        // ✨ FIX (26/jun): estas dos rutas se usan desde login_screen.dart pero
+        // no estaban registradas acá — al tocar esos botones, Flutter no
+        // encontraba la ruta y rompía la navegación (parecía que "ningún botón
+        // funcionaba" porque la pantalla quedaba en un estado de error).
+        '/registro-socio': (context) => const SocioRegisterScreen(),
+        '/registro-invitacion': (context) => const SocioInvitacionScreen(),
         '/tv-kiosco': (context) => const TvKioscoScreen(),
-        '/tv-kiosco720': (context) => const TvKiosco720Screen(), 
+        '/tv-kiosco720': (context) => const TvKiosco720Screen(),
       },
     );
   }
@@ -317,6 +325,17 @@ void mostrarDialogoModificarGrupo({
   List<int> selectedPlayerIds = List.from(previousPlayerIds);
   if (!selectedPlayerIds.contains(userId)) { selectedPlayerIds.add(userId); }
 
+  // ✨ RESTAURADO (26/jun): registro manual de invitados sin cuenta (walk-in).
+  // El backend (POST /book) ya soporta el array `guests` y
+  // `remove_guest_booking_ids` desde antes — esto solo reconecta la parte de
+  // la UI que se había perdido.
+  List<dynamic> existingGuests = List.from(teeTime['booked_guests'] ?? []);
+  List<int> removeGuestIds = [];
+  List<Map<String, String>> nuevosInvitados = [];
+  final guestNameCtrl = TextEditingController();
+  final guestEmailCtrl = TextEditingController();
+  bool mostrarFormInvitado = false;
+
   bool isHost = false;
   if (amIPlaying && currentPlayers.isNotEmpty) {
     final myData = currentPlayers.cast<dynamic>().firstWhere(
@@ -346,7 +365,8 @@ void mostrarDialogoModificarGrupo({
         builder: (context, setDialogState) {
           bool isBooking = false;
           const int maxJugadores = 4;
-          final cupoDisponible = maxJugadores - selectedPlayerIds.length;
+          final guestsActivos = existingGuests.where((g) => !removeGuestIds.contains(int.tryParse(g['booking_id'].toString()))).length;
+          final cupoDisponible = maxJugadores - selectedPlayerIds.length - guestsActivos - nuevosInvitados.length;
 
           final availableMembersToSearch = membersList.where((m) => !selectedPlayerIds.contains(m['user_id'])).toList();
           final filteredMembers = searchQuery.isEmpty
@@ -359,7 +379,14 @@ void mostrarDialogoModificarGrupo({
               final response = await http.post(
                 Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/book'),
                 headers: {'Content-Type': 'application/json'},
-                body: json.encode({'tee_time_id': teeTime['tee_time_id'], 'player_ids': jugadoresFinales, 'host_id': userId, 'previous_player_ids': previousPlayerIds }),
+                body: json.encode({
+                  'tee_time_id': teeTime['tee_time_id'],
+                  'player_ids': jugadoresFinales,
+                  'host_id': userId,
+                  'previous_player_ids': previousPlayerIds,
+                  'guests': nuevosInvitados,
+                  'remove_guest_booking_ids': removeGuestIds,
+                }),
               );
               final responseData = json.decode(response.body);
               if (responseData['success'] == true) {
@@ -426,7 +453,7 @@ void mostrarDialogoModificarGrupo({
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(color: cupoDisponible > 0 ? Colors.green : Colors.red, width: 1),
                             ),
-                            child: Text('${selectedPlayerIds.length}/$maxJugadores jugadores',
+                            child: Text('${selectedPlayerIds.length + guestsActivos + nuevosInvitados.length}/$maxJugadores jugadores',
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cupoDisponible > 0 ? Colors.green.shade700 : Colors.red.shade700)),
                           ),
                         ],
@@ -443,6 +470,42 @@ void mostrarDialogoModificarGrupo({
                             leading: Icon(isMe ? Icons.person : Icons.check_circle, color: const Color(0xFF1B5E20)),
                             title: Text('${member['first_name']} ${member['last_name']}', style: TextStyle(fontWeight: isMe ? FontWeight.bold : FontWeight.w500, fontSize: 15)),
                             trailing: (isHost || isMe) ? IconButton(icon: Icon(isMe ? Icons.exit_to_app : Icons.remove_circle_outline, color: Colors.red), onPressed: () => setDialogState(() => selectedPlayerIds.remove(id))) : null,
+                          ),
+                        );
+                      }),
+
+                      // ✨ RESTAURADO: invitados sin cuenta ya guardados en esta reserva.
+                      ...existingGuests.where((g) => !removeGuestIds.contains(int.tryParse(g['booking_id'].toString()))).map((g) {
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.person_outline, color: Colors.orange),
+                            title: Text('${g['name'] ?? 'Invitado'}', style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 15)),
+                            subtitle: const Text('Invitado (sin cuenta)', style: TextStyle(fontSize: 11, color: Colors.orange)),
+                            trailing: isHost ? IconButton(
+                              icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                              onPressed: () => setDialogState(() => removeGuestIds.add(int.tryParse(g['booking_id'].toString()) ?? -1)),
+                            ) : null,
+                          ),
+                        );
+                      }),
+
+                      // ✨ RESTAURADO: invitados nuevos que se van a crear al confirmar.
+                      ...nuevosInvitados.map((g) {
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.shade200, style: BorderStyle.solid)),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.person_add_alt_1, color: Colors.orange),
+                            title: Text(g['name'] ?? 'Invitado', style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 15)),
+                            subtitle: const Text('Invitado nuevo (se guarda al confirmar)', style: TextStyle(fontSize: 11, color: Colors.orange)),
+                            trailing: isHost ? IconButton(
+                              icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                              onPressed: () => setDialogState(() => nuevosInvitados.remove(g)),
+                            ) : null,
                           ),
                         );
                       }),
@@ -487,6 +550,66 @@ void mostrarDialogoModificarGrupo({
                               ),
                             ),
                           )),
+
+                        const SizedBox(height: 16),
+                        // ✨ RESTAURADO (26/jun): registrar a alguien que NO es socio
+                        // y no tiene cuenta en la app (invitado walk-in), igual que
+                        // antes — el backend ya soporta esto, solo faltaba la UI.
+                        if (!mostrarFormInvitado)
+                          TextButton.icon(
+                            onPressed: () => setDialogState(() => mostrarFormInvitado = true),
+                            icon: const Icon(Icons.person_add_alt_1, color: Colors.orange),
+                            label: const Text('Agregar invitado sin cuenta (escribir nombre)', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 13)),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.shade200)),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Invitado sin cuenta', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.orange)),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: guestNameCtrl,
+                                  decoration: InputDecoration(hintText: 'Nombre completo *', filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none)),
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: guestEmailCtrl,
+                                  keyboardType: TextInputType.emailAddress,
+                                  decoration: InputDecoration(hintText: 'Correo (opcional)', filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none)),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextButton(
+                                        onPressed: () => setDialogState(() { mostrarFormInvitado = false; guestNameCtrl.clear(); guestEmailCtrl.clear(); }),
+                                        child: const Text('Cancelar'),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: ElevatedButton(
+                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
+                                        onPressed: () {
+                                          final nombre = guestNameCtrl.text.trim();
+                                          if (nombre.isEmpty) return;
+                                          setDialogState(() {
+                                            nuevosInvitados.add({'name': nombre, 'email': guestEmailCtrl.text.trim()});
+                                            guestNameCtrl.clear();
+                                            guestEmailCtrl.clear();
+                                            mostrarFormInvitado = false;
+                                          });
+                                        },
+                                        child: const Text('AGREGAR', style: TextStyle(fontWeight: FontWeight.bold)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
                       ] else if (isHost) ...[
                         Center(child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)), child: const Text('Cupo máximo alcanzado (4/4)', style: TextStyle(color: Colors.orange, fontSize: 14, fontWeight: FontWeight.bold)))),
                       ]
@@ -506,7 +629,7 @@ void mostrarDialogoModificarGrupo({
                     child: ElevatedButton(
                       onPressed: isBooking ? null : () => procesarReserva(selectedPlayerIds),
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
-                      child: isBooking ? const CircularProgressIndicator(color: Colors.white) : Text(amIPlaying ? 'GUARDAR CAMBIOS' : 'CONFIRMAR RESERVA (${selectedPlayerIds.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))
+                      child: isBooking ? const CircularProgressIndicator(color: Colors.white) : Text(amIPlaying ? 'GUARDAR CAMBIOS' : 'CONFIRMAR RESERVA (${selectedPlayerIds.length + guestsActivos + nuevosInvitados.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))
                     ),
                   ),
               ],

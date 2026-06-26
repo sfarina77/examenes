@@ -7,3 +7,6 @@ ios/.symlinks/
 android/.gradle/
 *.iml
 .DS_Store
+
+# Snapshots de respaldo (zips locales, no van al historial de git)
+_versiones_estables/
