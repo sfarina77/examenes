@@ -23,6 +23,7 @@ import 'cart_screen.dart';
 import 'emergency_screen.dart';
 import 'socio_register_screen.dart';
 import 'socio_invitacion_screen.dart';
+import 'mi_perfil_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -296,6 +297,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildMenuButton('Reglas de Golf', Icons.menu_book, Colors.teal, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen())); }),
                   _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName))); }),
                   _buildMenuButton('Tarjetas', Icons.history_edu, Colors.indigo, () { Navigator.push(context, MaterialPageRoute(builder: (context) => TarjetasHistorialScreen(userId: widget.userId, userName: widget.userName))); }),
+                  _buildMenuButton('Mi Perfil', Icons.person, Colors.brown, () { Navigator.push(context, MaterialPageRoute(builder: (context) => MiPerfilScreen(userId: widget.userId, userName: widget.userName))); }),
                 ],
               ),
             ),
@@ -368,7 +370,11 @@ void mostrarDialogoModificarGrupo({
           final guestsActivos = existingGuests.where((g) => !removeGuestIds.contains(int.tryParse(g['booking_id'].toString()))).length;
           final cupoDisponible = maxJugadores - selectedPlayerIds.length - guestsActivos - nuevosInvitados.length;
 
-          final availableMembersToSearch = membersList.where((m) => !selectedPlayerIds.contains(m['user_id'])).toList();
+          // ✨ FIX (26/jun): comparación robusta de tipos (el backend puede
+          // devolver user_id como String para columnas BIGINT) — antes
+          // `selectedPlayerIds.contains(m['user_id'])` con tipos distintos
+          // nunca daba match y dejaba socios duplicados en la búsqueda.
+          final availableMembersToSearch = membersList.where((m) => !selectedPlayerIds.contains(int.tryParse(m['user_id'].toString()))).toList();
           final filteredMembers = searchQuery.isEmpty
               ? availableMembersToSearch
               : availableMembersToSearch.where((m) => '${m['first_name']} ${m['last_name']}'.toLowerCase().contains(searchQuery.toLowerCase())).toList();
@@ -460,7 +466,24 @@ void mostrarDialogoModificarGrupo({
                       ),
                       const SizedBox(height: 8),
                       ...selectedPlayerIds.map((id) {
-                        final member = membersList.firstWhere((m) => m['user_id'] == id, orElse: () => {'first_name': 'Socio', 'last_name': 'Invitado'});
+                        // ✨ FIX (26/jun): el nombre real ya viene en `booked_players`
+                        // (currentPlayers), que carga junto con el tee time y no
+                        // depende de la llamada async a /members. Antes esto buscaba
+                        // SOLO en membersList (que tarda en llegar y compara tipos
+                        // distintos), por eso casi siempre caía en el placeholder
+                        // "Socio Invitado".
+                        final playerData = currentPlayers.cast<dynamic>().firstWhere(
+                          (p) => int.tryParse(p['user_id'].toString()) == id, orElse: () => null);
+                        String displayName;
+                        if (playerData != null) {
+                          displayName = playerData['name'] ?? 'Socio';
+                        } else if (id == userId) {
+                          displayName = 'Yo';
+                        } else {
+                          final member = membersList.firstWhere(
+                            (m) => int.tryParse(m['user_id'].toString()) == id, orElse: () => null);
+                          displayName = member != null ? '${member['first_name']} ${member['last_name']}' : 'Nuevo jugador';
+                        }
                         final isMe = id == userId;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -468,8 +491,32 @@ void mostrarDialogoModificarGrupo({
                           child: ListTile(
                             dense: true,
                             leading: Icon(isMe ? Icons.person : Icons.check_circle, color: const Color(0xFF1B5E20)),
-                            title: Text('${member['first_name']} ${member['last_name']}', style: TextStyle(fontWeight: isMe ? FontWeight.bold : FontWeight.w500, fontSize: 15)),
-                            trailing: (isHost || isMe) ? IconButton(icon: Icon(isMe ? Icons.exit_to_app : Icons.remove_circle_outline, color: Colors.red), onPressed: () => setDialogState(() => selectedPlayerIds.remove(id))) : null,
+                            title: Text(displayName, style: TextStyle(fontWeight: isMe ? FontWeight.bold : FontWeight.w500, fontSize: 15)),
+                            // ✨ FIX (26/jun): confirmación antes de quitar/salir — un
+                            // socio se borró su propia reserva por completo porque,
+                            // con el bug de nombres, no podía distinguir su fila de
+                            // la de otro jugador y tocó el ícono equivocado. Ahora
+                            // pregunta antes de aplicar el cambio, y usa el nombre
+                            // real ya corregido en el mensaje de confirmación.
+                            trailing: (isHost || isMe) ? IconButton(
+                              icon: Icon(isMe ? Icons.exit_to_app : Icons.remove_circle_outline, color: Colors.red),
+                              onPressed: () async {
+                                final confirmar = await showDialog<bool>(
+                                  context: context,
+                                  builder: (_) => AlertDialog(
+                                    title: const Text('¿Confirmar?'),
+                                    content: Text(isMe
+                                        ? '¿Seguro que quieres salir de este grupo? Se guardará al tocar "Guardar cambios".'
+                                        : '¿Quitar a $displayName del grupo?'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+                                      TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sí, quitar', style: TextStyle(color: Colors.red))),
+                                    ],
+                                  ),
+                                );
+                                if (confirmar == true) setDialogState(() => selectedPlayerIds.remove(id));
+                              },
+                            ) : null,
                           ),
                         );
                       }),
@@ -542,7 +589,7 @@ void mostrarDialogoModificarGrupo({
                               trailing: ElevatedButton(
                                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, minimumSize: const Size(80, 36), padding: const EdgeInsets.symmetric(horizontal: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
                                 onPressed: () => setDialogState(() {
-                                  selectedPlayerIds.add(member['user_id']);
+                                  selectedPlayerIds.add(int.tryParse(member['user_id'].toString()) ?? -1);
                                   searchQuery = '';
                                   searchController.clear();
                                 }),
