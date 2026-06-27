@@ -70,7 +70,11 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
         _telefonoCtrl.text = p['phone'] ?? '';
         _ghinCtrl.text = p['ghin_number']?.toString() ?? '';
         _ghinOriginal = p['ghin_number']?.toString();
-        _handicapActual = p['handicap_index'];
+        // ✨ FIX: Postgres devuelve handicap_index como texto (ej. "0.0"),
+        // no como número — asignarlo directo a un campo `num?` revienta con
+        // un CastError que terminaba mostrando "Error de conexión".
+        final hi = p['handicap_index'];
+        _handicapActual = hi == null ? null : (hi is num ? hi : num.tryParse(hi.toString()));
         _tienePassword = p['tiene_password'] == true;
       } else {
         _error = body['error'] ?? 'No se pudo cargar tu perfil.';
