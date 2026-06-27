@@ -2,9 +2,10 @@
 // mi_perfil_screen.dart – TeeClub · "Mi Perfil"
 //
 // Pantalla self-service para que el propio usuario edite su nombre, correo,
-// teléfono y número GHIN, sin depender de un admin. Consume:
+// teléfono, número GHIN y su contraseña, sin depender de un admin. Consume:
 //   GET  /perfil?user_id=X
 //   PUT  /perfil   { user_id, first_name, last_name, email, phone, ghin_number }
+//   PUT  /perfil/password  { user_id, current_password?, new_password }
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
   String? _error;
   num? _handicapActual;
   String? _ghinOriginal;
+  bool _tienePassword = false;
 
   @override
   void initState() {
@@ -69,6 +71,7 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
         _ghinCtrl.text = p['ghin_number']?.toString() ?? '';
         _ghinOriginal = p['ghin_number']?.toString();
         _handicapActual = p['handicap_index'];
+        _tienePassword = p['tiene_password'] == true;
       } else {
         _error = body['error'] ?? 'No se pudo cargar tu perfil.';
       }
@@ -110,6 +113,125 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
       setState(() { _error = 'Error de conexión. Intenta de nuevo.'; });
     }
     setState(() { _guardando = false; });
+  }
+
+  Future<void> _enviarCambioPassword({
+    required String? actual,
+    required String nueva,
+    required void Function(String? error) onResultado,
+  }) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$_kApiBase/perfil/password'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'user_id': widget.userId,
+          if (actual != null && actual.isNotEmpty) 'current_password': actual,
+          'new_password': nueva,
+        }),
+      );
+      final body = json.decode(res.body);
+      if (res.statusCode == 200 && body['success'] == true) {
+        onResultado(null);
+      } else {
+        onResultado(body['error'] ?? 'No se pudo guardar la contraseña.');
+      }
+    } catch (e) {
+      onResultado('Error de conexión. Intenta de nuevo.');
+    }
+  }
+
+  void _abrirDialogoPassword() {
+    final actualCtrl = TextEditingController();
+    final nuevaCtrl = TextEditingController();
+    final confirmarCtrl = TextEditingController();
+    bool enviando = false;
+    String? errorDialogo;
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(_tienePassword ? 'Cambiar contraseña' : 'Crear contraseña'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (errorDialogo != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(errorDialogo!, style: const TextStyle(color: Colors.red)),
+                      ),
+                    if (_tienePassword) ...[
+                      TextField(
+                        controller: actualCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(labelText: 'Contraseña actual', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    TextField(
+                      controller: nuevaCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Nueva contraseña (mín. 6 caracteres)', border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: confirmarCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Confirma la nueva contraseña', border: OutlineInputBorder()),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: enviando ? null : () => Navigator.pop(context),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: _kVerde, foregroundColor: Colors.white),
+                  onPressed: enviando
+                      ? null
+                      : () {
+                          if (nuevaCtrl.text.length < 6) {
+                            setDialogState(() => errorDialogo = 'La nueva contraseña debe tener al menos 6 caracteres.');
+                            return;
+                          }
+                          if (nuevaCtrl.text != confirmarCtrl.text) {
+                            setDialogState(() => errorDialogo = 'Las contraseñas no coinciden.');
+                            return;
+                          }
+                          setDialogState(() { enviando = true; errorDialogo = null; });
+                          _enviarCambioPassword(
+                            actual: actualCtrl.text,
+                            nueva: nuevaCtrl.text,
+                            onResultado: (error) {
+                              if (error != null) {
+                                setDialogState(() { enviando = false; errorDialogo = error; });
+                                return;
+                              }
+                              Navigator.pop(context);
+                              setState(() { _tienePassword = true; });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Contraseña guardada correctamente.'), backgroundColor: _kVerde),
+                              );
+                            },
+                          );
+                        },
+                  child: enviando
+                      ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Guardar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -192,6 +314,22 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
                         ),
                       ),
                       const SizedBox(height: 28),
+                      const Divider(),
+                      const SizedBox(height: 12),
+                      const Text('Seguridad', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _abrirDialogoPassword,
+                        icon: Icon(_tienePassword ? Icons.lock_reset : Icons.lock_outline, color: _kVerde),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _kVerde,
+                          side: const BorderSide(color: _kVerde),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        label: Text(_tienePassword ? 'Cambiar mi contraseña' : 'Crear mi contraseña'),
+                      ),
+                      const SizedBox(height: 20),
                       ElevatedButton(
                         onPressed: _guardando ? null : _guardar,
                         style: ElevatedButton.styleFrom(
