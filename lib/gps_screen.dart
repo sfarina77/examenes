@@ -164,9 +164,15 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // ✨ INYECTADO: ubicación del carrito de alimentos, mostrada como un marcador
   // más en este mismo mapa (sin centrar cámara ni seguirlo) — si alguien lo
   // quiere ubicar, simplemente mueve el mapa hasta encontrarlo.
+  // ✨ AJUSTE (batería): antes este polling arrancaba solo, sin que el
+  // jugador lo pidiera, gastando una llamada de red cada 15s durante toda
+  // la ronda aunque nadie estuviera viendo el carrito. Ahora es a demanda:
+  // _carritoSolicitado controla si el polling corre o no, y el intervalo
+  // sube a 30s (la posición del carrito no necesita refrescarse tan rápido).
   static const _kApiBaseCarrito = 'https://paragon-api-dev-626760352198.us-central1.run.app';
   LatLng? _posCarrito;
   Timer? _pollCarritoGps;
+  bool _carritoSolicitado = false;
 
   // ✨ INYECTADO (precisión/batería): en vez de mantener el GPS en máxima
   // precisión todo el tiempo (consume mucha batería sostenida en una ronda
@@ -229,11 +235,11 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _iniciarBrujula();
     _iniciarGpsContinuo();
 
-    // ✨ INYECTADO: marcador del carrito de alimentos en el mapa de cancha.
-    // Solo visual — el jugador mueve el mapa para encontrarlo, no hay
-    // seguimiento de cámara ni notificación asociada a esto.
-    _cargarCarritoGps();
-    _pollCarritoGps = Timer.periodic(const Duration(seconds: 15), (_) => _cargarCarritoGps());
+    // ✨ AJUSTE (batería): el marcador del carrito de alimentos ya NO se
+    // pide solo al entrar a esta pantalla — antes hacía una llamada de red
+    // cada 15s durante toda la ronda aunque nadie lo necesitara. Ahora es a
+    // demanda: el botón flotante 🛺 llama a _toggleCarrito(), que arranca
+    // (o apaga) el polling cada 30s solo mientras el jugador lo pidió.
 
     // ✨ INYECTADO: al entrar al GPS ya se está "en juego" — se dispara el
     // bloqueo de la ronda (modo de juego, parejas y apuestas dejan de poder
@@ -453,6 +459,26 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
         infoWindow: const InfoWindow(title: '🛒 Carrito de Alimentos'),
       ));
+    }
+  }
+
+  // ✨ INYECTADO (batería): enciende/apaga el polling del carrito a demanda.
+  // Antes corría siempre cada 15s desde que se abría el GPS; ahora solo
+  // mientras el jugador lo pidió con el botón flotante 🛺, y a 30s en vez
+  // de 15s (la posición del carrito no cambia tan rápido como para
+  // necesitar más frecuencia que eso).
+  void _toggleCarrito() {
+    setState(() => _carritoSolicitado = !_carritoSolicitado);
+    if (_carritoSolicitado) {
+      _cargarCarritoGps();
+      _pollCarritoGps = Timer.periodic(const Duration(seconds: 30), (_) => _cargarCarritoGps());
+    } else {
+      _pollCarritoGps?.cancel();
+      _pollCarritoGps = null;
+      setState(() {
+        _posCarrito = null;
+        _actualizarMarkerCarrito();
+      });
     }
   }
 
@@ -1975,6 +2001,16 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     child: const Text('📝', style: TextStyle(fontSize: 18)),
                   ),
                 ],
+                // ✨ INYECTADO (batería): botón a demanda para mostrar/ocultar
+                // el carrito de alimentos — ya no se rastrea solo en segundo
+                // plano todo el tiempo (ver _toggleCarrito).
+                const SizedBox(height: 10),
+                FloatingActionButton(
+                  mini: true, heroTag: "btn_carrito",
+                  backgroundColor: _carritoSolicitado ? Colors.orange : Colors.black87,
+                  onPressed: _toggleCarrito,
+                  child: const Text('🛺', style: TextStyle(fontSize: 18)),
+                ),
                 // ✨ QUITADO (26/jun): los botones de Match Play (⚔️) y Apuestas
                 // Grupales (🎲) volvieron a aparecer en GPS sin aportar valor ahí
                 // (el armado de parejas/apuestas vive en "Mis Reservas"). Se quitan
