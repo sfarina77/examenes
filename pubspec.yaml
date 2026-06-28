@@ -61,6 +61,10 @@ dependencies:
   # ✨ INYECTADO: persistir el inicio de los cronómetros (hoyo/ronda) para
   # que sobrevivan si se sale de la pantalla GPS y se vuelve a entrar.
   shared_preferences: ^2.3.3
+  # ✨ INYECTADO: leer nivel de batería para bajar automáticamente la
+  # exigencia de precisión GPS cuando queda poca carga (equipos más viejos
+  # o con batería desgastada, ej. un iPhone 13 con varios años de uso).
+  battery_plus: ^6.2.1
 
 dev_dependencies:
   flutter_test:

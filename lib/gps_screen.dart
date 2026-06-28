@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'dart:io' show Platform;
 import 'package:shared_preferences/shared_preferences.dart'; // ✨ INYECTADO: persistir cronómetros entre sesiones
+import 'package:battery_plus/battery_plus.dart'; // ✨ INYECTADO: modo ahorro automático según batería real del equipo
 import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
 
 class HoleGpsScreen extends StatefulWidget {
@@ -174,6 +175,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // costo de batería de un fix puntual es mucho menor que el de mantener
   // ese nivel de exigencia en el stream continuo.
   Timer? _pollAnclaPrecision;
+  final Battery _battery = Battery(); // ✨ INYECTADO: modo ahorro automático
 
   BitmapDescriptor? _iconFrontFlag;
   BitmapDescriptor? _iconCenterFlag;
@@ -921,6 +923,17 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     // máxima precisión del GPS sin mantenerlo encendido todo el tiempo.
     _pollAnclaPrecision = Timer.periodic(const Duration(seconds: 20), (_) async {
       try {
+        // ✨ INYECTADO: modo ahorro automático — con 20% de batería o menos
+        // (y sin estar cargando) nos saltamos este ancla de máxima precisión;
+        // el stream continuo en "high" sigue dando posición igual, solo sin
+        // el plus extra. Así el mismo build se ajusta solo según la batería
+        // real de cada equipo (ej. un iPhone 13 con varios años de uso baja
+        // de 20% más rápido que un iPhone 17 nuevo) sin tener que detectar
+        // el modelo del teléfono ni pedirle nada al usuario.
+        final nivel = await _battery.batteryLevel;
+        final estado = await _battery.batteryState;
+        if (nivel <= 20 && estado != BatteryState.charging) return;
+
         final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation);
         if (!mounted) return;
         _currentPosition = pos;
