@@ -1947,6 +1947,8 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   final Map<int, String> _teePorJugador = {};
   // Set de userIds cuyo tee ya fue confirmado (bloqueado)
   final Set<int> _teesConfirmados = {};
+  // Set de userIds que juegan "sin hándicap" (gross puro, 0 golpes en todos los hoyos)
+  final Set<int> _sinHandicapJugador = {};
 
   String _teeDeJugador(dynamic player) {
     final uid = (player['user_id'] as num?)?.toInt() ?? 0;
@@ -1954,9 +1956,29 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   }
 
   int _hcpParaJugador(dynamic player) {
+    final uid = (player['user_id'] as num?)?.toInt() ?? 0;
+    if (_sinHandicapJugador.contains(uid)) return 0; // gross puro, forzado por el usuario
     if (player['handicap_index'] == null) return 0;
     final hi = (player['handicap_index'] as num).toDouble();
     return calcularCourseHcp(hi, _teeDeJugador(player));
+  }
+
+  void _toggleSinHandicap(dynamic player) {
+    if (widget.soloLectura) return;
+    final uid = (player['user_id'] as num?)?.toInt() ?? 0;
+    if (_teesConfirmados.contains(uid)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('🔒 Tee confirmado — no se puede cambiar el hándicap'), duration: Duration(seconds: 2)),
+      );
+      return;
+    }
+    setState(() {
+      if (_sinHandicapJugador.contains(uid)) {
+        _sinHandicapJugador.remove(uid);
+      } else {
+        _sinHandicapJugador.add(uid);
+      }
+    });
   }
 
   void _mostrarSelectorTeeJugador(dynamic player) {
@@ -2014,7 +2036,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     );
   }
 
-  int _calcularNeto(int gross, int courseHandicap, int strokeIndex) { int baseStrokes = courseHandicap ~/ 18; int extraStrokes = courseHandicap % 18; int strokesReceived = baseStrokes + (strokeIndex <= extraStrokes ? 1 : 0); return gross - strokesReceived; }
+  int _calcularNeto(int gross, int courseHandicap, int strokeIndex) { final ch = courseHandicap < 0 ? 0 : courseHandicap; int baseStrokes = ch ~/ 18; int extraStrokes = ch % 18; int strokesReceived = baseStrokes + (strokeIndex <= extraStrokes ? 1 : 0); return gross - strokesReceived; }
   int _calcularStableford(int net, int par) { int puntos = 2 - (net - par); return puntos < 0 ? 0 : puntos; }
 
   void _mostrarDialogoGolpes(dynamic player, dynamic holeData) {
@@ -2096,15 +2118,23 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                             ...playersData.map((p) {
                               final uid = (p['user_id'] as num?)?.toInt() ?? 0;
                               final confirmado = _teesConfirmados.contains(uid);
+                              final sinHcp = _sinHandicapJugador.contains(uid);
                               return Expanded(
                                 child: GestureDetector(
                                   onTap: () => _mostrarSelectorTeeJugador(p),
+                                  onLongPress: () => _toggleSinHandicap(p),
                                   child: Column(children: [
                                     Padding(padding: const EdgeInsets.symmetric(horizontal: 2.0), child: FittedBox(fit: BoxFit.scaleDown, child: Text(p['name'], style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))))),
                                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                                       Container(width: 8, height: 8, decoration: BoxDecoration(color: kTeesElEncanto[_teeDeJugador(p)]?['color'] ?? Colors.grey, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
                                       const SizedBox(width: 3),
-                                      Text('Hcp: ${_hcpParaJugador(p)}', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                      GestureDetector(
+                                        onTap: () => _toggleSinHandicap(p),
+                                        child: Text(
+                                          sinHcp ? 'GROSS' : 'Hcp: ${_hcpParaJugador(p)}',
+                                          style: TextStyle(fontSize: 10, color: sinHcp ? Colors.orange[800] : Colors.grey, fontWeight: sinHcp ? FontWeight.bold : FontWeight.normal),
+                                        ),
+                                      ),
                                       if (confirmado) ...[
                                         const SizedBox(width: 3),
                                         const Icon(Icons.lock, size: 9, color: Color(0xFF1B5E20)),

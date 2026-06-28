@@ -10,7 +10,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'dart:convert';
+import 'dart:typed_data';
 
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
 const _kVerde = Color(0xFF1B5E20);
@@ -40,6 +42,10 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
   num? _handicapActual;
   String? _ghinOriginal;
   bool _tienePassword = false;
+  bool _tieneFoto = false;
+  bool _subiendoFoto = false;
+  Uint8List? _fotoNuevaBytes;
+  int _fotoCacheBuster = DateTime.now().millisecondsSinceEpoch;
 
   @override
   void initState() {
@@ -76,6 +82,7 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
         final hi = p['handicap_index'];
         _handicapActual = hi == null ? null : (hi is num ? hi : num.tryParse(hi.toString()));
         _tienePassword = p['tiene_password'] == true;
+        _tieneFoto = p['tiene_foto'] == true;
       } else {
         _error = body['error'] ?? 'No se pudo cargar tu perfil.';
       }
@@ -117,6 +124,105 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
       setState(() { _error = 'Error de conexión. Intenta de nuevo.'; });
     }
     setState(() { _guardando = false; });
+  }
+
+  void _mostrarOpcionesFoto() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera, color: _kVerde),
+                title: const Text('Tomar foto'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _seleccionarFoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: _kVerde),
+                title: const Text('Elegir de la galería'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _seleccionarFoto(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _seleccionarFoto(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final xFile = await picker.pickImage(
+        source: source,
+        imageQuality: 60,
+        maxWidth: 600,
+        maxHeight: 600,
+      );
+      if (xFile == null) return;
+      final bytes = await xFile.readAsBytes();
+      setState(() { _fotoNuevaBytes = bytes; });
+      await _subirFoto(bytes);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo acceder a la cámara/galería.'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _subirFoto(Uint8List bytes) async {
+    setState(() { _subiendoFoto = true; });
+    try {
+      final res = await http.post(
+        Uri.parse('$_kApiBase/socios/foto'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'user_id': widget.userId,
+          'foto_base64': base64Encode(bytes),
+        }),
+      );
+      if (res.statusCode == 200) {
+        setState(() {
+          _tieneFoto = true;
+          _fotoNuevaBytes = null;
+          _fotoCacheBuster = DateTime.now().millisecondsSinceEpoch;
+        });
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto actualizada.'), backgroundColor: _kVerde),
+        );
+      } else if (res.statusCode == 404) {
+        setState(() { _fotoNuevaBytes = null; });
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tu cuenta no tiene un registro de socio asociado, así que no se puede guardar la foto todavía.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      } else {
+        setState(() { _fotoNuevaBytes = null; });
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo subir la foto. Intenta de nuevo.'), backgroundColor: Colors.red),
+        );
+      }
+    } catch (e) {
+      setState(() { _fotoNuevaBytes = null; });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Error de conexión al subir la foto.'), backgroundColor: Colors.red),
+      );
+    }
+    setState(() { _subiendoFoto = false; });
   }
 
   Future<void> _enviarCambioPassword({
@@ -257,10 +363,49 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const CircleAvatar(
-                        radius: 36,
-                        backgroundColor: _kVerde,
-                        child: Icon(Icons.person, size: 40, color: Colors.white),
+                      Center(
+                        child: GestureDetector(
+                          onTap: _subiendoFoto ? null : _mostrarOpcionesFoto,
+                          child: Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 36,
+                                backgroundColor: _kVerde,
+                                backgroundImage: _fotoNuevaBytes != null
+                                    ? MemoryImage(_fotoNuevaBytes!)
+                                    : (_tieneFoto
+                                        ? NetworkImage(
+                                            '$_kApiBase/socios/foto?user_id=${widget.userId}&v=$_fotoCacheBuster',
+                                          )
+                                        : null),
+                                child: (_fotoNuevaBytes == null && !_tieneFoto)
+                                    ? const Icon(Icons.person, size: 40, color: Colors.white)
+                                    : null,
+                              ),
+                              if (_subiendoFoto)
+                                const Positioned.fill(
+                                  child: CircleAvatar(
+                                    radius: 36,
+                                    backgroundColor: Colors.black26,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  ),
+                                ),
+                              Positioned(
+                                bottom: 0,
+                                right: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: const BoxDecoration(
+                                    color: _kVerde,
+                                    shape: BoxShape.circle,
+                                    border: Border.fromBorderSide(BorderSide(color: Colors.white, width: 1.5)),
+                                  ),
+                                  child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Center(
