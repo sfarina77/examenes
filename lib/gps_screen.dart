@@ -121,6 +121,10 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   double? _smoothLat;
   double? _smoothLng;
   double _gpsAccuracyM = 0.0;
+  // ✨ INYECTADO: timestamp del último fix aceptado, para poder calcular la
+  // velocidad implícita entre un fix y el siguiente y así detectar "teletransportes"
+  // por rebote de señal (multipath) — ver _actualizarPosicionSuavizada.
+  DateTime? _ultimoFixAceptado;
 
   bool _isLoadingLocation = true;
   final bool _modoTorneo = false; // false = entrenamiento (distancias ajustadas por clima)
@@ -586,13 +590,36 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // El resto se mezcla con la posición anterior, dándole más peso al fix
   // nuevo cuanto mejor sea su precisión reportada — así un fix puntualmente
   // malo (ej. 25m de error bajo un árbol) no hace saltar la yardada de golpe.
+  // ✨ FIX (precisión): el filtro de "accuracy > 50m" no atrapa todos los
+  // rebotes — cerca de árboles/edificios el teléfono a veces reporta un
+  // accuracy "bueno" (ej. 8m) para un fix que en realidad saltó 40 metros de
+  // golpe, algo físicamente imposible para alguien caminando. Ahora se
+  // calcula también la velocidad implícita entre el último fix aceptado y
+  // este nuevo: si superaría los ~29 km/h sostenidos (por encima de cualquier
+  // carrito de golf normal, así que un jugador caminando o en carrito nunca
+  // lo alcanza de verdad) en menos de 8 segundos, se descarta igual que un
+  // fix de mala precisión — es casi seguro un rebote de señal, no un
+  // movimiento real del jugador o del carrito.
   void _actualizarPosicionSuavizada(Position position) {
     _gpsAccuracyM = position.accuracy;
     if (position.accuracy > 50) return;
 
+    final double? baseLat = _smoothLat;
+    final double? baseLng = _smoothLng;
+    final DateTime ahora = DateTime.now();
+    if (baseLat != null && baseLng != null && _ultimoFixAceptado != null) {
+      final double segundos = ahora.difference(_ultimoFixAceptado!).inMilliseconds / 1000.0;
+      if (segundos > 0 && segundos < 8) {
+        final double distanciaM = Geolocator.distanceBetween(baseLat, baseLng, position.latitude, position.longitude);
+        final double velocidadMs = distanciaM / segundos;
+        if (velocidadMs > 8.0) return; // ~29 km/h — por encima de cualquier carrito de golf, casi seguro rebote de señal
+      }
+    }
+
     final double alpha = (1 - (position.accuracy / 30)).clamp(0.15, 0.9);
-    _smoothLat = _smoothLat == null ? position.latitude : _smoothLat! + alpha * (position.latitude - _smoothLat!);
-    _smoothLng = _smoothLng == null ? position.longitude : _smoothLng! + alpha * (position.longitude - _smoothLng!);
+    _smoothLat = baseLat == null ? position.latitude : baseLat + alpha * (position.latitude - baseLat);
+    _smoothLng = baseLng == null ? position.longitude : baseLng + alpha * (position.longitude - baseLng);
+    _ultimoFixAceptado = ahora;
   }
 
   // ✨ INYECTADO: ajuste de viento/temperatura como PORCENTAJE de la distancia
@@ -843,22 +870,25 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       // solo no se actualizará la Live Activity con la pantalla bloqueada.
     }
 
-    // ✨ AJUSTE: distanceFilter subido de 2m a 4m — la mitad de actualizaciones
-    // del chip GPS sin perder precisión real para yardas de golf, ahorra batería.
+    // ✨ AJUSTE (precisión): accuracy subido de "high" a "bestForNavigation" —
+    // activa fusión de sensores adicional en ambos sistemas y es el nivel más
+    // preciso que expone el plugin; el costo en batería es aceptable para una
+    // ronda de golf de pocas horas. distanceFilter bajado de 4m a 3m porque al
+    // pedir más precisión también conviene refrescar con pasos más finos.
     // ✨ FIX: en iOS hace falta AppleSettings (no el LocationSettings genérico)
     // para que el GPS siga entregando posiciones con la app en segundo plano.
     final LocationSettings locationSettings = Platform.isIOS
         ? AppleSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 4,
+            accuracy: LocationAccuracy.bestForNavigation,
+            distanceFilter: 3,
             activityType: ActivityType.fitness,
             pauseLocationUpdatesAutomatically: false,
             showBackgroundLocationIndicator: true,
             allowBackgroundLocationUpdates: true,
           )
         : const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 4,
+            accuracy: LocationAccuracy.bestForNavigation,
+            distanceFilter: 3,
           );
 
     _positionStreamSubscription = Geolocator.getPositionStream(locationSettings: locationSettings)
