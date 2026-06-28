@@ -13,6 +13,7 @@ import 'dart:io' show Platform;
 import 'package:shared_preferences/shared_preferences.dart'; // ✨ INYECTADO: persistir cronómetros entre sesiones
 import 'package:battery_plus/battery_plus.dart'; // ✨ INYECTADO: modo ahorro automático según batería real del equipo
 import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
+import 'cart_request_service.dart'; // ✨ INYECTADO: reutiliza el mismo servicio de "Solicitar carrito" que cart_screen.dart
 
 class HoleGpsScreen extends StatefulWidget {
   final int holeNumber;
@@ -173,6 +174,12 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   LatLng? _posCarrito;
   Timer? _pollCarritoGps;
   bool _carritoSolicitado = false;
+  // ✨ INYECTADO: si el mesero se marca "no disponible" desde su tablet, el
+  // botón del carrito se oculta en vez de quedar ahí sin servicio. Empieza
+  // en true (optimista) para que el botón no parpadee al abrir la pantalla
+  // mientras se confirma el estado real con el backend.
+  bool _carritoDisponible = true;
+  Timer? _pollEstadoCarrito;
 
   // ✨ INYECTADO (precisión/batería): en vez de mantener el GPS en máxima
   // precisión todo el tiempo (consume mucha batería sostenida en una ronda
@@ -238,8 +245,22 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     // ✨ AJUSTE (batería): el marcador del carrito de alimentos ya NO se
     // pide solo al entrar a esta pantalla — antes hacía una llamada de red
     // cada 15s durante toda la ronda aunque nadie lo necesitara. Ahora es a
-    // demanda: el botón flotante 🛺 llama a _toggleCarrito(), que arranca
-    // (o apaga) el polling cada 30s solo mientras el jugador lo pidió.
+    // demanda: el botón flotante 🛺 llama a _alPresionarBotonCarrito(), que
+    // ofrece Ubicar/Solicitar y arranca el polling de posición (30s) solo
+    // mientras el jugador lo pidió.
+    // Lo único que SÍ se chequea solo, sin que el jugador lo pida, es si el
+    // carrito está disponible — para poder ocultar el botón si el mesero se
+    // marcó "sin servicio" desde su tablet.
+    _verificarDisponibilidadCarrito();
+    _pollEstadoCarrito = Timer.periodic(const Duration(seconds: 60), (_) => _verificarDisponibilidadCarrito());
+    // ✨ INYECTADO: asegura que el sondeo de "mi solicitud activa" esté
+    // corriendo aunque el jugador nunca haya abierto la pantalla de Carrito
+    // de Alimentos — así, si solicita desde el GPS, ve el estado/mensajes
+    // del mesero igual (CartRequestService es un singleton: si ya estaba
+    // corriendo para este socio, este llamado no hace nada).
+    if (widget.currentUserId != null) {
+      CartRequestService.instance.iniciar(widget.currentUserId!);
+    }
 
     // ✨ INYECTADO: al entrar al GPS ya se está "en juego" — se dispara el
     // bloqueo de la ronda (modo de juego, parejas y apuestas dejan de poder
@@ -425,8 +446,10 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   @override
   void dispose() {
     // ✨ INYECTADO (#24): manda el tiempo del hoyo en el que se queda el
-    // jugador justo al salir de esta pantalla (no solo al cambiar de hoyo
-    // con las flechas) — así ese último tramo también queda registrado.
+    // jugador justo al salir de esta pantalla — así ese último tramo
+    // también queda registrado, aunque haya salido sin anotar el hoyo
+    // (el único otro punto donde se registra tiempo es el auto-avance al
+    // anotar, ver _cambiarHoyo; las flechas manuales ya no lo hacen).
     // No se espera (fire-and-forget): dispose() no puede ser async.
     _registrarTiempoHoyo(_currentHoleNumber, DateTime.now().difference(_inicioHoyo).inSeconds);
 
@@ -435,6 +458,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _compassSubscription?.cancel();
     _positionStreamSubscription?.cancel();
     _pollCarritoGps?.cancel();
+    _pollEstadoCarrito?.cancel();
     _pollScores?.cancel();
     _tickCronometros?.cancel();
     _pollClima?.cancel();
@@ -448,6 +472,9 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
 
   // ✨ INYECTADO: consulta la posición del carrito y la refleja como marcador.
   // No mueve la cámara ni reordena nada más del mapa.
+  // ✨ AJUSTE: la misma respuesta ya trae "disponible", así que de paso
+  // actualizamos _carritoDisponible aquí — evita una segunda llamada de red
+  // cuando el jugador ya tiene activado "Ubicar en el mapa".
   Future<void> _cargarCarritoGps() async {
     try {
       final res = await http
@@ -457,6 +484,11 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       final data = json.decode(res.body);
       if (data['success'] != true || data['data'] == null) return;
       final d = data['data'];
+      if (mounted && d['disponible'] == false && _carritoDisponible) {
+        setState(() => _carritoDisponible = false);
+      } else if (mounted && d['disponible'] != false && !_carritoDisponible) {
+        setState(() => _carritoDisponible = true);
+      }
       final lat = double.tryParse(d['latitud']?.toString() ?? '');
       final lng = double.tryParse(d['longitud']?.toString() ?? '');
       if (lat == null || lng == null) return;
@@ -465,6 +497,29 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         _posCarrito = LatLng(lat, lng);
         _actualizarMarkerCarrito();
       });
+    } catch (_) {}
+  }
+
+  // ✨ INYECTADO: chequeo liviano (sin tocar el mapa) de si el carrito está
+  // marcado "disponible" en el backend — corre solo, cada 60s, para poder
+  // ocultar el botón 🛺 si el mesero se puso "sin servicio" desde su tablet.
+  // Si el jugador ya tiene "Ubicar" activo, _cargarCarritoGps ya actualiza lo
+  // mismo, pero igual dejamos este chequeo independiente porque debe seguir
+  // funcionando aunque el jugador nunca haya activado "Ubicar".
+  Future<void> _verificarDisponibilidadCarrito() async {
+    try {
+      final res = await http
+          .get(Uri.parse('$_kApiBaseCarrito/carrito/ubicacion?club_id=el_encanto'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return;
+      final data = json.decode(res.body);
+      if (data['success'] != true) return;
+      // Si no hay fila de carrito todavía, lo tratamos como disponible
+      // (estado inicial razonable) — solo lo ocultamos cuando el mesero
+      // explícitamente marcó disponible=false.
+      final disponible = data['data'] == null ? true : (data['data']['disponible'] != false);
+      if (!mounted || disponible == _carritoDisponible) return;
+      setState(() => _carritoDisponible = disponible);
     } catch (_) {}
   }
 
@@ -482,10 +537,9 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
 
   // ✨ INYECTADO (batería): enciende/apaga el polling del carrito a demanda.
   // Antes corría siempre cada 15s desde que se abría el GPS; ahora solo
-  // mientras el jugador lo pidió con el botón flotante 🛺, y a 30s en vez
-  // de 15s (la posición del carrito no cambia tan rápido como para
-  // necesitar más frecuencia que eso).
-  void _toggleCarrito() {
+  // mientras el jugador lo pidió, y a 30s en vez de 15s (la posición del
+  // carrito no cambia tan rápido como para necesitar más frecuencia que eso).
+  void _toggleUbicarCarrito() {
     setState(() => _carritoSolicitado = !_carritoSolicitado);
     if (_carritoSolicitado) {
       _cargarCarritoGps();
@@ -497,6 +551,145 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         _posCarrito = null;
         _actualizarMarkerCarrito();
       });
+    }
+  }
+
+  // ✨ INYECTADO: punto de entrada único del botón 🛺. Antes este botón solo
+  // ubicaba el carrito en el mapa; ahora pregunta Ubicar/Solicitar (igual
+  // que pidió el usuario), y si el carrito está marcado "sin servicio" ni
+  // siquiera deja abrir el menú (el botón ya está oculto en build(), pero
+  // este chequeo es un respaldo por si el estado cambió justo al tocar).
+  void _alPresionarBotonCarrito() {
+    if (!_carritoDisponible) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('🛺 El carrito no está disponible en este momento.')),
+      );
+      return;
+    }
+    _mostrarOpcionesCarrito();
+  }
+
+  Future<void> _mostrarOpcionesCarrito() async {
+    final solicitudActiva = CartRequestService.instance.solicitudActiva.value;
+    final estado = solicitudActiva?['estado'];
+    final tieneSolicitud = estado == 'pendiente' || estado == 'en_camino';
+
+    final opcion = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('🛺 Carrito de Alimentos'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined, color: Color(0xFF1B5E20)),
+              title: Text(_carritoSolicitado ? 'Dejar de ubicar en el mapa' : 'Ubicar en el mapa'),
+              onTap: () => Navigator.pop(context, 'ubicar'),
+            ),
+            ListTile(
+              leading: Icon(
+                tieneSolicitud ? Icons.close : Icons.shopping_cart_outlined,
+                color: tieneSolicitud ? Colors.redAccent : const Color(0xFF1B5E20),
+              ),
+              title: Text(tieneSolicitud ? 'Cancelar solicitud' : 'Solicitar carrito'),
+              onTap: () => Navigator.pop(context, tieneSolicitud ? 'cancelar' : 'solicitar'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CERRAR', style: TextStyle(color: Colors.grey))),
+        ],
+      ),
+    );
+
+    if (opcion == 'ubicar') {
+      _toggleUbicarCarrito();
+    } else if (opcion == 'solicitar') {
+      _solicitarCarritoDesdeGps();
+    } else if (opcion == 'cancelar') {
+      await CartRequestService.instance.cancelarSolicitud();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Solicitud cancelada.'), duration: Duration(seconds: 2)),
+        );
+      }
+    }
+  }
+
+  // ✨ INYECTADO: mismo flujo de "Solicitar carrito" que ya existe en
+  // cart_screen.dart (Bebidas/Comida/Bolas/Otro → CartRequestService), pero
+  // disparado desde el botón 🛺 de la pantalla de GPS, usando la posición
+  // del jugador que esta pantalla ya tiene (sin pedir una nueva).
+  static const List<Map<String, dynamic>> _mensajesCarritoPredefinidos = [
+    {'label': 'Bebidas', 'icon': Icons.local_drink},
+    {'label': 'Comida', 'icon': Icons.lunch_dining},
+    {'label': 'Bolas', 'icon': Icons.sports_golf},
+    {'label': 'Otro', 'icon': Icons.more_horiz},
+  ];
+
+  Future<String?> _mostrarDialogoTipoPedido() {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Solicitar carrito'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('¿Qué necesitas?', style: TextStyle(color: Colors.grey)),
+            const SizedBox(height: 8),
+            ..._mensajesCarritoPredefinidos.map((m) => ListTile(
+                  leading: Icon(m['icon'] as IconData, color: const Color(0xFF1B5E20)),
+                  title: Text(m['label'] as String),
+                  onTap: () => Navigator.pop(context, m['label'] as String),
+                )),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _solicitarCarritoDesdeGps() async {
+    if (widget.currentUserId == null) return;
+    final mensaje = await _mostrarDialogoTipoPedido();
+    if (mensaje == null || !mounted) return;
+
+    double? lat = _currentPosition?.latitude;
+    double? lng = _currentPosition?.longitude;
+    if (lat == null || lng == null) {
+      try {
+        final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+        lat = pos.latitude;
+        lng = pos.longitude;
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No pudimos obtener tu ubicación. Activa el GPS e intenta de nuevo.')),
+          );
+        }
+        return;
+      }
+    }
+
+    final r = await CartRequestService.instance.solicitarCarrito(
+      userId: widget.currentUserId!,
+      mensaje: mensaje,
+      lat: lat,
+      lng: lng,
+    );
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(r['ok'] == true ? '🛺 Solicitud enviada al carrito' : (r['error'] ?? 'Error de conexión.')),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 
@@ -991,7 +1184,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // ✨ INYECTADO: cambia de hoyo sin salir de la pantalla de GPS. Reutiliza
   // la posición GPS que ya viene fluyendo por _iniciarGpsContinuo (no abre
   // un segundo stream); si todavía no hay posición, pide una sola lectura.
-  void _cambiarHoyo(int delta) {
+  // ✨ FIX: autoAvance distingue el auto-avance al anotar (resetea el
+  // cronómetro de hoyo y registra el tiempo del hoyo que se deja) de la
+  // navegación manual con las flechas (solo cambia qué hoyo se está
+  // viendo/midiendo en el mapa, sin tocar el cronómetro ni mandar nada al
+  // backend de tiempos — el jugador puede mirar el hoyo siguiente o el
+  // anterior sin que eso cuente como "terminé este hoyo").
+  void _cambiarHoyo(int delta, {bool autoAvance = false}) {
     final total = widget.totalHoyos;
     if (total <= 0) return;
     // ✨ INYECTADO (#31): da la vuelta entre el primer y el último hoyo en
@@ -1002,12 +1201,16 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     if (nuevoHoyo > total) nuevoHoyo = 1;
     if (nuevoHoyo == _currentHoleNumber) return;
 
-    // ✨ INYECTADO (#24): antes de cambiar de hoyo, registramos cuánto duró
-    // el hoyo que se está dejando (para análisis futuro de tiempo por hoyo/
-    // vuelta/partida). Se calcula con el hoyo VIEJO antes de pisarlo.
-    final holeQueSeDeja = _currentHoleNumber;
-    final segundosHoleQueSeDeja = DateTime.now().difference(_inicioHoyo).inSeconds;
-    _registrarTiempoHoyo(holeQueSeDeja, segundosHoleQueSeDeja);
+    if (autoAvance) {
+      // ✨ INYECTADO (#24): antes de cambiar de hoyo, registramos cuánto
+      // duró el hoyo que se está dejando (para análisis futuro de tiempo
+      // por hoyo/vuelta/partida). Se calcula con el hoyo VIEJO antes de
+      // pisarlo. Solo tiene sentido si de verdad se terminó el hoyo (auto-
+      // avance), no si solo se está mirando otro hoyo con las flechas.
+      final holeQueSeDeja = _currentHoleNumber;
+      final segundosHoleQueSeDeja = DateTime.now().difference(_inicioHoyo).inSeconds;
+      _registrarTiempoHoyo(holeQueSeDeja, segundosHoleQueSeDeja);
+    }
 
     setState(() {
       _currentHoleNumber = nuevoHoyo;
@@ -1020,13 +1223,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _markers.removeWhere((m) => m.markerId.value == 'target_point');
       _miGolpesPendiente = null; // se recalcula desde los datos del hoyo nuevo
       if (_currentPosition == null) _isLoadingLocation = true;
-      // ✨ FIX: el cronómetro de hoyo siempre arranca en 0 al cambiar de
-      // hoyo (manual o auto-avance al anotar) — _persistirInicioHoyo, justo
-      // abajo, guarda este "ahora" sin excepción, ya no restaura ningún
-      // valor viejo de una visita anterior a este mismo número de hoyo.
-      _inicioHoyo = DateTime.now();
+      // ✨ FIX: el cronómetro de hoyo solo se reinicia en auto-avance (al
+      // anotar). Con las flechas manuales se deja intacto — sigue contando
+      // el tiempo del hoyo que de verdad se está jugando, aunque el mapa
+      // esté mostrando otro hoyo en este momento.
+      if (autoAvance) _inicioHoyo = DateTime.now();
     });
-    _persistirInicioHoyo(nuevoHoyo);
+    if (autoAvance) _persistirInicioHoyo(nuevoHoyo);
 
     _procesarDatosDelHoyo();
     _actualizarLineasTiro();
@@ -1341,7 +1544,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     }
                     if (mounted) setState(() {});
                     _actualizarLiveActivity(); // ✨ INYECTADO: el total/vs.par cambió
-                    _cambiarHoyo(1); // ✨ INYECTADO (#31): auto-avance al aceptar
+                    _cambiarHoyo(1, autoAvance: true); // ✨ INYECTADO (#31): auto-avance al aceptar
                   },
                   child: const Text('ACEPTAR'),
                 ),
@@ -1411,7 +1614,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
               widget.onGuardarGolpe?.call(yo, holeScore, golpes);
               if (mounted) setState(() => _miGolpesPendiente = null);
               _actualizarLiveActivity();
-              _cambiarHoyo(1); // ✨ INYECTADO (#31): auto-avance al guardar
+              _cambiarHoyo(1, autoAvance: true); // ✨ INYECTADO (#31): auto-avance al guardar
             },
           ),
         ],
@@ -2018,16 +2221,29 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     child: const Text('📝', style: TextStyle(fontSize: 18)),
                   ),
                 ],
-                // ✨ INYECTADO (batería): botón a demanda para mostrar/ocultar
-                // el carrito de alimentos — ya no se rastrea solo en segundo
-                // plano todo el tiempo (ver _toggleCarrito).
-                const SizedBox(height: 10),
-                FloatingActionButton(
-                  mini: true, heroTag: "btn_carrito",
-                  backgroundColor: _carritoSolicitado ? Colors.orange : Colors.black87,
-                  onPressed: _toggleCarrito,
-                  child: const Text('🛺', style: TextStyle(fontSize: 18)),
-                ),
+                // ✨ INYECTADO: botón único Ubicar/Solicitar carrito — se
+                // oculta por completo si el mesero marcó el carrito como "sin
+                // servicio" (_carritoDisponible, ver _verificarDisponibilidadCarrito).
+                // Se tiñe de rojo si ya hay una solicitud pendiente/en camino,
+                // de naranja si solo está "ubicando" en el mapa.
+                if (_carritoDisponible) ...[
+                  const SizedBox(height: 10),
+                  ValueListenableBuilder<Map<String, dynamic>?>(
+                    valueListenable: CartRequestService.instance.solicitudActiva,
+                    builder: (context, sol, _) {
+                      final estado = sol?['estado'];
+                      final tieneSolicitud = estado == 'pendiente' || estado == 'en_camino';
+                      return FloatingActionButton(
+                        mini: true, heroTag: "btn_carrito",
+                        backgroundColor: tieneSolicitud
+                            ? Colors.redAccent
+                            : (_carritoSolicitado ? Colors.orange : Colors.black87),
+                        onPressed: _alPresionarBotonCarrito,
+                        child: const Text('🛺', style: TextStyle(fontSize: 18)),
+                      );
+                    },
+                  ),
+                ],
                 // ✨ QUITADO (26/jun): los botones de Match Play (⚔️) y Apuestas
                 // Grupales (🎲) volvieron a aparecer en GPS sin aportar valor ahí
                 // (el armado de parejas/apuestas vive en "Mis Reservas"). Se quitan
