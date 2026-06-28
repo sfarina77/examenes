@@ -289,7 +289,18 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // guardado — entrar y salir de la pantalla de GPS (o que la app pase a
   // segundo plano) no reinicia nada.
   String get _keyInicioRonda => 'tc_inicio_ronda_${widget.teeTimeId ?? "sin_id"}';
-  String _keyInicioHoyo(int hoyo) => 'tc_inicio_hoyo_${widget.teeTimeId ?? "sin_id"}_$hoyo';
+  // ✨ FIX: ya NO se indexa por número de hoyo. Antes (_keyInicioHoyo(hoyo))
+  // cada hoyo tenía su propia clave fija, así que al volver a un hoyo ya
+  // visitado (ej. segunda vuelta de 9 jugando los mismos números 1-9, o
+  // simplemente dar la vuelta completa) se restauraba el timestamp viejo de
+  // la primera vez y el cronómetro mostraba horas en vez de arrancar en 0 —
+  // este era el bug reportado. Ahora solo se guarda CUÁL hoyo se está
+  // cronometrando en este momento (_keyHoyoActual) y desde cuándo
+  // (_keyInicioHoyoActual); se restaura ÚNICAMENTE si coincide con el mismo
+  // hoyo que se dejó (o sea, la app se fue a segundo plano sin cambiar de
+  // hoyo) — cualquier cambio de hoyo real siempre arranca en 0.
+  String get _keyHoyoActual => 'tc_hoyo_actual_${widget.teeTimeId ?? "sin_id"}';
+  String get _keyInicioHoyoActual => 'tc_inicio_hoyo_actual_${widget.teeTimeId ?? "sin_id"}';
 
   // ✨ INYECTADO (#31): se llama una vez en initState. Si ya existía un
   // inicio guardado (porque el jugador ya había entrado antes a esta misma
@@ -304,12 +315,19 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         _inicioRonda = DateTime.now();
         await prefs.setInt(_keyInicioRonda, _inicioRonda.millisecondsSinceEpoch);
       }
-      final msHoyo = prefs.getInt(_keyInicioHoyo(_currentHoleNumber));
-      if (msHoyo != null) {
+      // ✨ FIX: solo se restaura el cronómetro del hoyo si el hoyo guardado
+      // como "actual" es exactamente este (la app se fue a segundo plano sin
+      // cambiar de hoyo). Si es otro hoyo, o no hay nada guardado todavía,
+      // arranca en 0 — así una segunda vuelta por el mismo número de hoyo
+      // nunca hereda el tiempo de la primera vez.
+      final hoyoGuardado = prefs.getInt(_keyHoyoActual);
+      final msHoyo = prefs.getInt(_keyInicioHoyoActual);
+      if (hoyoGuardado == _currentHoleNumber && msHoyo != null) {
         _inicioHoyo = DateTime.fromMillisecondsSinceEpoch(msHoyo);
       } else {
         _inicioHoyo = DateTime.now();
-        await prefs.setInt(_keyInicioHoyo(_currentHoleNumber), _inicioHoyo.millisecondsSinceEpoch);
+        await prefs.setInt(_keyHoyoActual, _currentHoleNumber);
+        await prefs.setInt(_keyInicioHoyoActual, _inicioHoyo.millisecondsSinceEpoch);
       }
       if (mounted) setState(() {});
     } catch (_) {
@@ -319,19 +337,19 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     }
   }
 
-  // ✨ INYECTADO (#31): se llama cada vez que se cambia de hoyo. Si ya había
-  // un inicio guardado para ese hoyo (por ejemplo, el jugador ya pasó por
-  // ahí y está dando la vuelta), lo restaura; si es la primera vez, guarda
-  // el "ahora" que ya se puso de forma optimista en _cambiarHoyo.
-  Future<void> _cargarOPersistirInicioHoyo(int hoyo) async {
+  // ✨ FIX: se llama cada vez que se cambia de hoyo (manual o al anotar y
+  // auto-avanzar). Antes esta función "restauraba" un timestamp viejo si ya
+  // existía uno guardado para ese número de hoyo — eso causaba que, al
+  // volver a un hoyo ya jugado (ej. dando la vuelta completa), el
+  // cronómetro arrancara con el tiempo acumulado de la primera vez en vez
+  // de 0. Ahora SIEMPRE persiste el "ahora" optimista que ya se asignó en
+  // _cambiarHoyo, sin excepción ni lookup — cambiar de hoyo reinicia el
+  // cronómetro en 0 siempre.
+  Future<void> _persistirInicioHoyo(int hoyo) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final ms = prefs.getInt(_keyInicioHoyo(hoyo));
-      if (ms != null) {
-        if (mounted) setState(() => _inicioHoyo = DateTime.fromMillisecondsSinceEpoch(ms));
-      } else {
-        await prefs.setInt(_keyInicioHoyo(hoyo), _inicioHoyo.millisecondsSinceEpoch);
-      }
+      await prefs.setInt(_keyHoyoActual, hoyo);
+      await prefs.setInt(_keyInicioHoyoActual, _inicioHoyo.millisecondsSinceEpoch);
     } catch (_) {}
   }
 
@@ -1002,14 +1020,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _markers.removeWhere((m) => m.markerId.value == 'target_point');
       _miGolpesPendiente = null; // se recalcula desde los datos del hoyo nuevo
       if (_currentPosition == null) _isLoadingLocation = true;
-      // ✨ FIX (#31): asignación optimista (para que la UI no salte a 0 y
-      // tarde en mostrar algo) — _cargarOPersistirInicioHoyo, justo abajo,
-      // corrige este valor si el hoyo nuevo ya tenía un inicio guardado
-      // (por ejemplo, si el jugador está dando la vuelta y vuelve a pasar
-      // por un hoyo que ya había visitado).
+      // ✨ FIX: el cronómetro de hoyo siempre arranca en 0 al cambiar de
+      // hoyo (manual o auto-avance al anotar) — _persistirInicioHoyo, justo
+      // abajo, guarda este "ahora" sin excepción, ya no restaura ningún
+      // valor viejo de una visita anterior a este mismo número de hoyo.
       _inicioHoyo = DateTime.now();
     });
-    _cargarOPersistirInicioHoyo(nuevoHoyo);
+    _persistirInicioHoyo(nuevoHoyo);
 
     _procesarDatosDelHoyo();
     _actualizarLineasTiro();
