@@ -167,6 +167,14 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   LatLng? _posCarrito;
   Timer? _pollCarritoGps;
 
+  // ✨ INYECTADO (precisión/batería): en vez de mantener el GPS en máxima
+  // precisión todo el tiempo (consume mucha batería sostenida en una ronda
+  // de 3-4 horas), el stream continuo va en "high" y cada 20s se pide un
+  // solo fix puntual en "bestForNavigation" como ancla de precisión — el
+  // costo de batería de un fix puntual es mucho menor que el de mantener
+  // ese nivel de exigencia en el stream continuo.
+  Timer? _pollAnclaPrecision;
+
   BitmapDescriptor? _iconFrontFlag;
   BitmapDescriptor? _iconCenterFlag;
   BitmapDescriptor? _iconBackFlag;
@@ -405,6 +413,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _tickCronometros?.cancel();
     _pollClima?.cancel();
     _blinkTimer?.cancel();
+    _pollAnclaPrecision?.cancel();
     // ✨ INYECTADO: al salir del GPS (volver a la tarjeta) se termina la
     // Live Activity — ya no tiene sentido seguir mostrando hoyo/distancia.
     LiveActivityService.instance.terminar();
@@ -870,31 +879,55 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       // solo no se actualizará la Live Activity con la pantalla bloqueada.
     }
 
-    // ✨ AJUSTE (precisión): accuracy subido de "high" a "bestForNavigation" —
-    // activa fusión de sensores adicional en ambos sistemas y es el nivel más
-    // preciso que expone el plugin; el costo en batería es aceptable para una
-    // ronda de golf de pocas horas. distanceFilter bajado de 4m a 3m porque al
-    // pedir más precisión también conviene refrescar con pasos más finos.
+    // ✨ AJUSTE (precisión vs. batería): el stream CONTINUO se queda en
+    // "high" — no en "bestForNavigation" — porque mantener ese nivel máximo
+    // de exigencia activo durante toda una ronda (3-4 horas, con la pantalla
+    // encendida casi todo el tiempo) sí pega fuerte en batería. La precisión
+    // extra se consigue aparte con _pollAnclaPrecision (fix puntual cada 20s
+    // en bestForNavigation, ver más abajo) y con el filtro de rebotes en
+    // _actualizarPosicionSuavizada — entre los dos se gana precisión real sin
+    // pagar el costo de batería del modo navegación sostenido.
+    // distanceFilter vuelve a 4m (de los 3m de un ajuste anterior) por la
+    // misma razón: menos despertares de radio/CPU por hoyo.
+    // pauseLocationUpdatesAutomatically ahora en true: cuando el jugador está
+    // quieto (ej. en el green, leyendo el putt) iOS puede dejar descansar el
+    // chip GPS sin que se note, porque la distancia no cambia si no hay
+    // movimiento — y se reactiva solo apenas detecta que la persona se mueve.
     // ✨ FIX: en iOS hace falta AppleSettings (no el LocationSettings genérico)
     // para que el GPS siga entregando posiciones con la app en segundo plano.
     final LocationSettings locationSettings = Platform.isIOS
         ? AppleSettings(
-            accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 3,
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 4,
             activityType: ActivityType.fitness,
-            pauseLocationUpdatesAutomatically: false,
+            pauseLocationUpdatesAutomatically: true,
             showBackgroundLocationIndicator: true,
             allowBackgroundLocationUpdates: true,
           )
         : const LocationSettings(
-            accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 3,
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 4,
           );
 
     _positionStreamSubscription = Geolocator.getPositionStream(locationSettings: locationSettings)
         .listen((Position position) {
       _currentPosition = position;
       _recalcularDistanciasTotales(position);
+    });
+
+    // ✨ INYECTADO: ancla de precisión periódica — un solo fix puntual en
+    // bestForNavigation cada 20s, que entra al mismo pipeline de suavizado
+    // y filtro de rebotes que el stream continuo. Da el beneficio de la
+    // máxima precisión del GPS sin mantenerlo encendido todo el tiempo.
+    _pollAnclaPrecision = Timer.periodic(const Duration(seconds: 20), (_) async {
+      try {
+        final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation);
+        if (!mounted) return;
+        _currentPosition = pos;
+        _recalcularDistanciasTotales(pos);
+      } catch (_) {
+        // si falla un ancla puntual no pasa nada: el stream continuo sigue activo
+      }
     });
   }
 
