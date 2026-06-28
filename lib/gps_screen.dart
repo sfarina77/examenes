@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'dart:io' show Platform;
+import 'package:shared_preferences/shared_preferences.dart'; // ✨ INYECTADO: persistir cronómetros entre sesiones
 import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
 
 class HoleGpsScreen extends StatefulWidget {
@@ -66,10 +67,26 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   
   // Clima
   int _playsLike = 0;
+  // ✨ INYECTADO: "plays like" también para FRENTE y FONDO (antes solo el
+  // centro tenía ajuste de viento/elevación — ver #30).
+  int _playsLikeFront = 0;
+  int _playsLikeBack = 0;
   final String _vientoInfo = '';
   double _windSpeedMph = 0.0;
   double _windDirectionDeg = 0.0;
   double _temperatura = 0.0;
+  // ✨ FIX (#29): antes, si la consulta de clima fallaba (sin señal al abrir
+  // el GPS), _temperatura se quedaba en 0.0 por defecto y eso metía un sesgo
+  // fantasma de +3.6% a TODAS las distancias jugadas (la fórmula interpreta
+  // 0°C como "mucho más frío que lo normal" y alarga la bola). Con esta bandera,
+  // si el clima nunca se pudo confirmar, el ajuste de clima simplemente no se
+  // aplica (factor 0) en vez de aplicar un valor por defecto inventado.
+  bool _climaDisponible = false;
+  // ✨ INYECTADO (#29): el clima se pedía UNA sola vez al abrir el GPS y
+  // quedaba fijo el resto de la ronda (1.5-4 horas) — si el viento real
+  // cambiaba a mitad de ronda, el cálculo seguía mostrando el viento viejo.
+  // Ahora se refresca solo cada 10 minutos.
+  Timer? _pollClima;
 
   // ✨ INYECTADO: cronómetro por hoyo (se reinicia en cada _cambiarHoyo) y
   // cronómetro de toda la partida (arranca al entrar al GPS y no se
@@ -77,11 +94,21 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // a la izquierda de la franja de clima/brisa (por hoyo) y otro a la
   // derecha (partida completa). _tickCronometros solo fuerza el rebuild
   // cada 15s para que el número avance sin tener que tocar nada más.
+  // ✨ FIX (#31): estos valores ahora son solo el respaldo sincrónico inicial
+  // — el valor real se carga (o se crea) desde SharedPreferences en
+  // _inicializarCronometros(), así sobreviven a que el jugador salga y
+  // vuelva a entrar a esta pantalla (o la app se vaya a segundo plano).
   DateTime _inicioHoyo = DateTime.now();
   DateTime _inicioRonda = DateTime.now();
   Timer? _tickCronometros;
   int get _minutosHoyo => DateTime.now().difference(_inicioHoyo).inMinutes;
   int get _minutosRonda => DateTime.now().difference(_inicioRonda).inMinutes;
+
+  // ✨ INYECTADO (#32): parpadeo del cronómetro de hoyo cuando pasa de 16
+  // minutos. _blinkTimer alterna _blinkOn cada 500ms; el resto de la UI
+  // (incluido el cronómetro de partida) no se ve afectado por esto.
+  bool _blinkOn = true;
+  Timer? _blinkTimer;
 
   // ✨ INYECTADO: precisión y suavizado del GPS. El GPS del celular reporta
   // fixes con error horizontal variable (3-15m a cielo abierto, pero puede
@@ -165,12 +192,20 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _pollScores = Timer.periodic(const Duration(seconds: 15), (_) => _refrescarScoresDesdeServidor());
     }
 
-    // ✨ INYECTADO: arrancan los dos cronómetros (hoyo y partida) justo al
-    // entrar al GPS, y se refresca el número cada 15s.
-    _inicioHoyo = DateTime.now();
-    _inicioRonda = DateTime.now();
+    // ✨ FIX (#31): antes acá se asignaba DateTime.now() directo a los dos
+    // cronómetros, sin guardar nada — por eso se "reiniciaban" si el jugador
+    // salía y volvía a entrar a esta pantalla (se perdía el estado en
+    // memoria). Ahora se cargan (o se crean, si es la primera vez) desde
+    // SharedPreferences, así el tiempo transcurrido sigue contando en base a
+    // un timestamp real persistido, no a un contador que vive solo en RAM.
+    _inicializarCronometros();
     _tickCronometros = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
+    });
+    // ✨ INYECTADO (#32): parpadeo rápido (cada 500ms) para el aviso rojo del
+    // cronómetro de hoyo después de los 16 minutos.
+    _blinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() => _blinkOn = !_blinkOn);
     });
 
     // ✨ INYECTADO: Evita que la pantalla se apague mientras mides yardas en el campo
@@ -228,6 +263,84 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     }
   }
 
+  // ✨ INYECTADO (#31): claves de SharedPreferences para los cronómetros.
+  // Se usan tanto el id del tee_time como el número de hoyo, así cada ronda
+  // y cada hoyo dentro de esa ronda tienen su propio timestamp de inicio
+  // guardado — entrar y salir de la pantalla de GPS (o que la app pase a
+  // segundo plano) no reinicia nada.
+  String get _keyInicioRonda => 'tc_inicio_ronda_${widget.teeTimeId ?? "sin_id"}';
+  String _keyInicioHoyo(int hoyo) => 'tc_inicio_hoyo_${widget.teeTimeId ?? "sin_id"}_$hoyo';
+
+  // ✨ INYECTADO (#31): se llama una vez en initState. Si ya existía un
+  // inicio guardado (porque el jugador ya había entrado antes a esta misma
+  // ronda/hoyo), lo recupera; si no, lo crea ahora y lo guarda.
+  Future<void> _inicializarCronometros() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final msRonda = prefs.getInt(_keyInicioRonda);
+      if (msRonda != null) {
+        _inicioRonda = DateTime.fromMillisecondsSinceEpoch(msRonda);
+      } else {
+        _inicioRonda = DateTime.now();
+        await prefs.setInt(_keyInicioRonda, _inicioRonda.millisecondsSinceEpoch);
+      }
+      final msHoyo = prefs.getInt(_keyInicioHoyo(_currentHoleNumber));
+      if (msHoyo != null) {
+        _inicioHoyo = DateTime.fromMillisecondsSinceEpoch(msHoyo);
+      } else {
+        _inicioHoyo = DateTime.now();
+        await prefs.setInt(_keyInicioHoyo(_currentHoleNumber), _inicioHoyo.millisecondsSinceEpoch);
+      }
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Sin SharedPreferences disponible (caso muy raro): seguimos con los
+      // valores por defecto de los campos (DateTime.now() al declarar), el
+      // cronómetro funciona igual, solo no sobrevive un reinicio de pantalla.
+    }
+  }
+
+  // ✨ INYECTADO (#31): se llama cada vez que se cambia de hoyo. Si ya había
+  // un inicio guardado para ese hoyo (por ejemplo, el jugador ya pasó por
+  // ahí y está dando la vuelta), lo restaura; si es la primera vez, guarda
+  // el "ahora" que ya se puso de forma optimista en _cambiarHoyo.
+  Future<void> _cargarOPersistirInicioHoyo(int hoyo) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(_keyInicioHoyo(hoyo));
+      if (ms != null) {
+        if (mounted) setState(() => _inicioHoyo = DateTime.fromMillisecondsSinceEpoch(ms));
+      } else {
+        await prefs.setInt(_keyInicioHoyo(hoyo), _inicioHoyo.millisecondsSinceEpoch);
+      }
+    } catch (_) {}
+  }
+
+  // ✨ INYECTADO (#24): manda al backend cuántos segundos duró el hoyo que se
+  // acaba de dejar, para poder analizar después tiempos por hoyo/vuelta/
+  // partida completa. "Fire and forget": si falla (sin señal) no bloquea la
+  // navegación de hoyo ni se reintenta — el dato de ESTE hoyo se perderá,
+  // pero no afecta el resto de la ronda. Solo se manda si hay un tee_time_id
+  // real (si esta pantalla se abrió sin ronda asociada, no hay nada que guardar).
+  Future<void> _registrarTiempoHoyo(int holeNumber, int segundos) async {
+    final teeTimeId = widget.teeTimeId;
+    if (teeTimeId == null || segundos <= 0) return;
+    try {
+      await http
+          .post(
+            Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/tiempo-hoyo'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'hole_number': holeNumber,
+              'segundos': segundos,
+              'total_hoyos': widget.totalHoyos,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Sin señal: se sigue jugando igual, solo no queda registrado este tramo.
+    }
+  }
+
   // Par del hoyo actual: se guarda por jugador en `holes`, pero es el mismo
   // valor para todos — alcanza con leerlo del primer jugador disponible.
   int _parHoyoActual() {
@@ -273,6 +386,12 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
 
   @override
   void dispose() {
+    // ✨ INYECTADO (#24): manda el tiempo del hoyo en el que se queda el
+    // jugador justo al salir de esta pantalla (no solo al cambiar de hoyo
+    // con las flechas) — así ese último tramo también queda registrado.
+    // No se espera (fire-and-forget): dispose() no puede ser async.
+    _registrarTiempoHoyo(_currentHoleNumber, DateTime.now().difference(_inicioHoyo).inSeconds);
+
     // ✨ INYECTADO: Limpiamos los recursos para ahorrar batería
     WakelockPlus.disable();
     _compassSubscription?.cancel();
@@ -280,6 +399,8 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _pollCarritoGps?.cancel();
     _pollScores?.cancel();
     _tickCronometros?.cancel();
+    _pollClima?.cancel();
+    _blinkTimer?.cancel();
     // ✨ INYECTADO: al salir del GPS (volver a la tarjeta) se termina la
     // Live Activity — ya no tiene sentido seguir mostrando hoyo/distancia.
     LiveActivityService.instance.terminar();
@@ -359,6 +480,11 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     
     _procesarDatosDelHoyo();
     _obtenerUbicacionYCalcular();
+
+    // ✨ INYECTADO (#29): refresca el clima cada 10 minutos en vez de pedirlo
+    // una sola vez al abrir el GPS — una ronda dura 1.5-4 horas y el viento
+    // real puede cambiar bastante en ese rango.
+    _pollClima = Timer.periodic(const Duration(minutes: 10), (_) => _actualizarClima());
   }
 
   Future<BitmapDescriptor> _dibujarBandera(Color colorBandera) async {
@@ -475,17 +601,55 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // 200 yardas (ej.: 15mph de viento le cambiaba 15 yardas por igual a un
   // chip corto que a un drive), por eso la diferencia se sentía exagerada en
   // tiros cortos. Ahora es proporcional, y el viento de frente castiga más
-  // de lo que ayuda el viento de cola (como en la realidad). Se limita a un
-  // máximo de ±30% para no dar números absurdos con vientos muy fuertes.
+  // de lo que ayuda el viento de cola (como en la realidad).
+  // ✨ FIX (#29): los porcentajes por mph eran demasiado altos (1.5%/mph de
+  // frente equivalía a ~15% de cambio con solo 10mph de viento — muy por
+  // encima de la regla de pulgar real de golf, ~1%/mph de frente y ~0.5%/mph
+  // de cola). Se bajan a 1%/mph y 0.5%/mph, y el techo total baja de ±30% a
+  // ±25%. Además, si el clima nunca se pudo confirmar (ver _climaDisponible),
+  // ya NO se aplica ningún ajuste — antes, con la consulta fallida, el viento
+  // quedaba en 0 (sin efecto, correcto) pero la temperatura quedaba en 0.0°C
+  // por defecto, lo que metía un sesgo fantasma de +3.6% a TODAS las
+  // distancias jugadas sin que hubiera ningún dato real detrás.
   int _ajusteClimaYardas(int distanciaBaseYardas, double bearingGrados) {
-    if (distanciaBaseYardas <= 0) return 0;
+    if (distanciaBaseYardas <= 0 || !_climaDisponible) return 0;
     final double bearingRad = bearingGrados * (math.pi / 180);
     final double windRad = _windDirectionDeg * (math.pi / 180);
     final double componenteViento = _windSpeedMph * math.cos(windRad - bearingRad); // + = de frente, - = de cola
-    final double pctViento = componenteViento >= 0 ? componenteViento * 0.015 : componenteViento * 0.0075;
+    final double pctViento = componenteViento >= 0 ? componenteViento * 0.01 : componenteViento * 0.005;
     final double pctTemp = -(_temperatura - 24.0) * 0.0015; // + calor = la bola vuela más lejos
-    final double factor = (pctViento + pctTemp).clamp(-0.30, 0.30);
+    final double factor = (pctViento + pctTemp).clamp(-0.25, 0.25);
     return (distanciaBaseYardas * factor).round();
+  }
+
+  // ✨ INYECTADO (#29): consulta el clima actual en la posición del jugador.
+  // Se llama una vez al abrir el GPS y luego cada 10 minutos (ver _pollClima
+  // en initState). Antes no tenía timeout (podía quedar colgada sin avisar)
+  // y, si fallaba, dejaba _temperatura en 0.0 por defecto sin que nada lo
+  // marcara como "dato no confiable" — eso es lo que arregla _climaDisponible.
+  Future<void> _actualizarClima() async {
+    if (_currentPosition == null) return;
+    try {
+      final weatherRes = await http
+          .get(Uri.parse(
+              'https://api.open-meteo.com/v1/forecast?latitude=${_currentPosition!.latitude}&longitude=${_currentPosition!.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m'))
+          .timeout(const Duration(seconds: 8));
+      if (weatherRes.statusCode == 200) {
+        final weatherData = json.decode(weatherRes.body)['current'];
+        _windSpeedMph = weatherData['wind_speed_10m'] * 0.621371;
+        _windDirectionDeg = weatherData['wind_direction_10m'] * 1.0;
+        _temperatura = weatherData['temperature_2m'] * 1.0;
+        _climaDisponible = true;
+        // Con clima nuevo, recalculamos ya mismo para que no haya que esperar
+        // al próximo fix de GPS para ver el número actualizado.
+        if (_currentPosition != null) _recalcularDistanciasTotales(_currentPosition!);
+      }
+    } catch (_) {
+      // Sin señal o el servicio de clima no respondió a tiempo: dejamos
+      // _climaDisponible como estaba (si ya teníamos un dato bueno de antes,
+      // lo seguimos usando hasta el próximo intento exitoso, en vez de
+      // borrarlo de golpe por un fallo puntual de red).
+    }
   }
 
   void _recalcularEstrategiaTiro() {
@@ -519,15 +683,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _currentPosition = position;
       _actualizarLineasTiro();
 
-      try {
-        final weatherRes = await http.get(Uri.parse('https://api.open-meteo.com/v1/forecast?latitude=${position.latitude}&longitude=${position.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m'));
-        if (weatherRes.statusCode == 200) {
-          final weatherData = json.decode(weatherRes.body)['current'];
-          _windSpeedMph = weatherData['wind_speed_10m'] * 0.621371; 
-          _windDirectionDeg = weatherData['wind_direction_10m'] * 1.0;
-          _temperatura = weatherData['temperature_2m'] * 1.0;
-        }
-      } catch (e) {}
+      await _actualizarClima();
 
       _recalcularDistanciasTotales(position);
 
@@ -621,10 +777,25 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     double bearing = Geolocator.bearingBetween(_latActual, _lngActual, greenCenterLat, greenCenterLng);
     if (bearing < 0) bearing += 360;
 
+    // ✨ INYECTADO (#30): mismo ajuste de viento/elevación, pero calculado
+    // también hacia el punto de FRENTE y de FONDO del green (no solo el
+    // centro) — el rumbo hacia cada bandera puede diferir un poco del rumbo
+    // al centro, sobre todo en hoyos en diagonal ("dogleg"), así que el
+    // componente de viento de frente/cola para cada bandera se calcula con
+    // su propio rumbo en vez de reusar el del centro.
+    double bearingFront = Geolocator.bearingBetween(_latActual, _lngActual, puntosGreen[0]['lat']!, puntosGreen[0]['lng']!);
+    if (bearingFront < 0) bearingFront += 360;
+    double bearingBack = Geolocator.bearingBetween(_latActual, _lngActual, puntosGreen[2]['lat']!, puntosGreen[2]['lng']!);
+    if (bearingBack < 0) bearingBack += 360;
+
     if (mounted) {
       setState(() {
         _playsLike = _distCenter + altYards + _ajusteClimaYardas(_distCenter, bearing);
         if (_playsLike < 0) _playsLike = 0;
+        _playsLikeFront = _distFront + altYards + _ajusteClimaYardas(_distFront, bearingFront);
+        if (_playsLikeFront < 0) _playsLikeFront = 0;
+        _playsLikeBack = _distBack + altYards + _ajusteClimaYardas(_distBack, bearingBack);
+        if (_playsLikeBack < 0) _playsLikeBack = 0;
         _isLoadingLocation = false;
       });
     }
@@ -711,6 +882,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     if (nuevoHoyo > total) nuevoHoyo = 1;
     if (nuevoHoyo == _currentHoleNumber) return;
 
+    // ✨ INYECTADO (#24): antes de cambiar de hoyo, registramos cuánto duró
+    // el hoyo que se está dejando (para análisis futuro de tiempo por hoyo/
+    // vuelta/partida). Se calcula con el hoyo VIEJO antes de pisarlo.
+    final holeQueSeDeja = _currentHoleNumber;
+    final segundosHoleQueSeDeja = DateTime.now().difference(_inicioHoyo).inSeconds;
+    _registrarTiempoHoyo(holeQueSeDeja, segundosHoleQueSeDeja);
+
     setState(() {
       _currentHoleNumber = nuevoHoyo;
       _currentHoleData = (widget.topografiaCancha?[nuevoHoyo] as Map<String, dynamic>?) ?? {
@@ -722,8 +900,14 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _markers.removeWhere((m) => m.markerId.value == 'target_point');
       _miGolpesPendiente = null; // se recalcula desde los datos del hoyo nuevo
       if (_currentPosition == null) _isLoadingLocation = true;
-      _inicioHoyo = DateTime.now(); // ✨ INYECTADO: reinicia el cronómetro del hoyo
+      // ✨ FIX (#31): asignación optimista (para que la UI no salte a 0 y
+      // tarde en mostrar algo) — _cargarOPersistirInicioHoyo, justo abajo,
+      // corrige este valor si el hoyo nuevo ya tenía un inicio guardado
+      // (por ejemplo, si el jugador está dando la vuelta y vuelve a pasar
+      // por un hoyo que ya había visitado).
+      _inicioHoyo = DateTime.now();
     });
+    _cargarOPersistirInicioHoyo(nuevoHoyo);
 
     _procesarDatosDelHoyo();
     _actualizarLineasTiro();
@@ -1523,12 +1707,21 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     );
   }
 
-  Widget _buildDistancia(String titulo, int yardas, Color color) {
+  // ✨ AJUSTE (#30): ahora acepta opcionalmente la distancia "jugada"
+  // (ajustada por viento/elevación) para mostrarla en letras más pequeñas
+  // debajo del número principal — igual que ya pasaba con el centro
+  // (línea recta chiquita debajo del plays-like grande), pero invertido:
+  // aquí el número grande sigue siendo la yarda real al punto (frente/fondo)
+  // y el ajustado aparece chiquito abajo, para no reemplazar de golpe el
+  // número que el jugador ya conoce.
+  Widget _buildDistancia(String titulo, int yardas, Color color, {int? jugada}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(titulo, style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
         Text('$yardas', style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.bold, height: 1.1)),
+        if (jugada != null && !_modoTorneo)
+          Text('Jugado: $jugada', style: const TextStyle(color: Colors.amberAccent, fontSize: 10, fontWeight: FontWeight.bold)),
       ],
     );
   }
@@ -1537,20 +1730,38 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // número de minutos, sin ninguna otra etiqueta. Se usa dos veces: uno a la
   // izquierda del cuadro de clima/brisa (minutos del hoyo actual) y otro a
   // la derecha (minutos de toda la partida).
-  Widget _miniCronometro(IconData icono, int minutos) {
+  // ✨ AJUSTE (#32): nuevo parámetro `alerta` — solo se activa para el
+  // cronómetro DE HOYO (no el de partida completa). Pasados los 12 minutos
+  // el número se pone amarillo; pasados los 16, rojo y parpadeando (usa
+  // _blinkOn, que alterna cada 500ms — ver _blinkTimer en initState).
+  Widget _miniCronometro(IconData icono, int minutos, {bool alerta = false}) {
+    Color colorIcono = Colors.white70;
+    Color colorTexto = Colors.white;
+    Color colorFondo = Colors.black.withValues(alpha: 0.8);
+    Color colorBorde = Colors.white24;
+    if (alerta && minutos >= 16) {
+      final prendido = _blinkOn;
+      colorIcono = prendido ? Colors.redAccent : Colors.white70;
+      colorTexto = prendido ? Colors.redAccent : Colors.white;
+      colorFondo = prendido ? Colors.red.withValues(alpha: 0.35) : Colors.black.withValues(alpha: 0.8);
+      colorBorde = prendido ? Colors.redAccent : Colors.white24;
+    } else if (alerta && minutos >= 12) {
+      colorIcono = Colors.amberAccent;
+      colorTexto = Colors.amberAccent;
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.8),
+        color: colorFondo,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white24),
+        border: Border.all(color: colorBorde),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icono, color: Colors.white70, size: 13),
+          Icon(icono, color: colorIcono, size: 13),
           const SizedBox(width: 3),
-          Text('$minutos', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+          Text('$minutos', style: TextStyle(color: colorTexto, fontSize: 11, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -1729,7 +1940,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        _miniCronometro(Icons.timer_outlined, _minutosHoyo),
+                        _miniCronometro(Icons.timer_outlined, _minutosHoyo, alerta: true),
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -1752,6 +1963,33 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                               Transform.rotate(
                                 angle: windRotation,
                                 child: const Icon(Icons.arrow_upward, color: Colors.amberAccent, size: 18),
+                              ),
+                              // ✨ INYECTADO (#29): indicador visible de qué tan
+                              // confiable es la posición GPS en este momento —
+                              // antes _gpsAccuracyM se calculaba pero nunca se
+                              // le mostraba nada al jugador, así que un fix
+                              // ruidoso (bajo árboles, nublado) se sentía como
+                              // "la app está desafinada" sin poder saber que en
+                              // realidad era el GPS del teléfono perdiendo
+                              // precisión en ese momento puntual.
+                              const SizedBox(width: 16),
+                              Icon(
+                                Icons.gps_fixed,
+                                size: 14,
+                                color: _gpsAccuracyM <= 8
+                                    ? Colors.greenAccent
+                                    : (_gpsAccuracyM <= 20 ? Colors.amberAccent : Colors.redAccent),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '±${_gpsAccuracyM.round()}m',
+                                style: TextStyle(
+                                  color: _gpsAccuracyM <= 8
+                                      ? Colors.greenAccent
+                                      : (_gpsAccuracyM <= 20 ? Colors.amberAccent : Colors.redAccent),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
@@ -1829,7 +2067,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildDistancia('FRENTE', _distFront, Colors.redAccent),
+                            _buildDistancia('FRENTE', _distFront, Colors.redAccent, jugada: _playsLikeFront),
                             Container(width: 1, height: 30, color: Colors.white24),
                             Column(
                               mainAxisSize: MainAxisSize.min,
@@ -1844,7 +2082,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                               ],
                             ),
                             Container(width: 1, height: 30, color: Colors.white24),
-                            _buildDistancia('FONDO', _distBack, Colors.lightBlueAccent),
+                            _buildDistancia('FONDO', _distBack, Colors.lightBlueAccent, jugada: _playsLikeBack),
                           ],
                         ),
                 ],

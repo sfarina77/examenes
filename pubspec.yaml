@@ -58,6 +58,9 @@ dependencies:
   # LIVE_ACTIVITY_SETUP.md para los pasos exactos que no se pueden hacer
   # por código.
   live_activities: ^2.4.7
+  # ✨ INYECTADO: persistir el inicio de los cronómetros (hoyo/ronda) para
+  # que sobrevivan si se sale de la pantalla GPS y se vuelve a entrar.
+  shared_preferences: ^2.3.3
 
 dev_dependencies:
   flutter_test:
