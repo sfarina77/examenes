@@ -252,14 +252,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icono, size: 40, color: Colors.white),
-              const SizedBox(height: 10),
+              Icon(icono, size: 26, color: Colors.white),
+              const SizedBox(height: 6),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                padding: const EdgeInsets.symmetric(horizontal: 4.0),
                 child: Text(
                   titulo,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
                 ),
               ),
             ],
@@ -289,15 +291,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             Expanded(
               child: GridView.count(
-                crossAxisCount: 2, 
-                crossAxisSpacing: 15,
-                mainAxisSpacing: 15,
-                padding: const EdgeInsets.all(20),
+                crossAxisCount: 3,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                padding: const EdgeInsets.all(16),
                 children: [
                   _buildMenuButton('Agenda TeeTime', Icons.calendar_month, const Color(0xFF1B5E20), () { Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)));}),
                   _buildMenuButton('Club', Icons.flag, Colors.blueGrey, () { Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName))); }),
                   _buildMenuButton('Carrito Alimentos', Icons.restaurant_menu, Colors.orange, () { Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName))); }),
-                  _buildMenuButton('Emergencia', Icons.medical_services, Colors.redAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName))); }),
+                  _buildMenuButton('Asistencia', Icons.support_agent, Colors.redAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName))); }),
                   _buildMenuButton('Handicap', Icons.trending_up, Colors.blueAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen())); }),
                   _buildMenuButton('Reglas de Golf', Icons.menu_book, Colors.teal, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen())); }),
                   _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName))); }),
