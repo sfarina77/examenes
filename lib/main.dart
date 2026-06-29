@@ -181,8 +181,6 @@ class MainTabsContainer extends StatefulWidget {
   State<MainTabsContainer> createState() => _MainTabsContainerState();
 }
 class _MainTabsContainerState extends State<MainTabsContainer> {
-  int _currentIndex = 0;
-
   // ⚠️ FIX (28/jun): guarda estática para no insertar GlobalStatusBadges más
   // de una vez en el Overlay (por ejemplo si el socio cierra sesión y vuelve
   // a entrar y este widget se vuelve a crear) — el OverlayEntry, una vez
@@ -217,20 +215,11 @@ class _MainTabsContainerState extends State<MainTabsContainer> {
 
   @override
   Widget build(BuildContext context) {
+    // ✨ Se quitó la barra inferior (Club / Mis Reservas): "Club" ya es una
+    // categoría del home y "Mis Reservas" se movió dentro de Golf — tener
+    // ambas también acá abajo era contenido duplicado.
     return Scaffold(
-      body: _currentIndex == 0 
-          ? DashboardScreen(key: UniqueKey(), userId: widget.userId, userName: widget.userName)
-          : MisReservasScreen(key: UniqueKey(), userId: widget.userId, userName: widget.userName),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex, 
-        onTap: (index) => setState(() => _currentIndex = index), 
-        selectedItemColor: const Color(0xFF1B5E20), 
-        unselectedItemColor: Colors.grey, 
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.golf_course), label: 'Club'), 
-          BottomNavigationBarItem(icon: Icon(Icons.book_online), label: 'Mis Reservas')
-        ],
-      ),
+      body: DashboardScreen(key: UniqueKey(), userId: widget.userId, userName: widget.userName),
     );
   }
 }
@@ -321,12 +310,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // tarjeta abre un SectionGridScreen con sus items; lo que
                   // ya existe navega a su pantalla real, lo que todavía no
                   // se construyó aparece en gris como "Próximamente".
+                  // ✨ Mi Carnet primero: es el acceso más usado a diario
+                  // (entrada al club), por eso va al frente del home.
+                  _buildMenuButton('Mi Carnet', Icons.badge, Colors.teal, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'carnet')));
+                  }),
                   _buildMenuButton('Golf', Icons.golf_course, const Color(0xFF1B5E20), () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
                       titulo: 'Golf',
                       items: [
                         SectionItem(label: 'Tee Time', icon: Icons.calendar_month, color: const Color(0xFF1B5E20),
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)))),
+                        SectionItem(label: 'Mis Reservas', icon: Icons.book_online, color: const Color(0xFF1B5E20),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => MisReservasScreen(userId: widget.userId, userName: widget.userName)))),
                         SectionItem(label: 'Carrito', icon: Icons.restaurant_menu, color: Colors.orange,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName)))),
                         SectionItem(label: 'Asistencia en Cancha', icon: Icons.support_agent, color: Colors.redAccent,
@@ -341,9 +337,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const SectionItem(label: 'Reserva de Clases', icon: Icons.school, color: Colors.deepPurple),
                       ],
                     )));
-                  }),
-                  _buildMenuButton('Club', Icons.workspace_premium, Colors.blueGrey, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
                   }),
                   _buildMenuButton('Restaurantes', Icons.restaurant, Colors.deepOrange, () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
@@ -397,10 +390,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName)));
                   }),
-                  // ✨ Mi Carnet: acceso directo al carnet digital (mismo modal
-                  // que dentro de Club), para no tener que entrar a Club primero.
-                  _buildMenuButton('Mi Carnet', Icons.badge, Colors.teal, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'carnet')));
+                  // ✨ Club al final: es la sección menos usada del día a día
+                  // (perfil, invitaciones, estado de cuenta).
+                  _buildMenuButton('Club', Icons.workspace_premium, Colors.blueGrey, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
                   }),
                 ],
               ),

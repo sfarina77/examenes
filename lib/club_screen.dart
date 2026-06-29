@@ -226,7 +226,12 @@ class _ClubScreenState extends State<ClubScreen> {
         userName: widget.userName,
         memberNumber: widget.memberNumber,
       ),
-    );
+    ).then((_) {
+      // Si entramos aquí desde el acceso directo "Mi Carnet" del home, al
+      // cerrar el carnet volvemos directo al inicio en vez de dejar a la
+      // vista la pantalla completa de Club detrás del modal.
+      if (widget.autoAbrir == 'carnet' && mounted) Navigator.pop(context);
+    });
   }
 
   // ════════════════════════════════════════════════════════════════════════════

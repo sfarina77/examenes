@@ -36,9 +36,9 @@ class SectionGridScreen extends StatelessWidget {
       backgroundColor: const Color(0xFFF4F1EA),
       appBar: TeeClubAppBar(titulo: titulo),
       body: GridView.count(
-        crossAxisCount: 3,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+        crossAxisCount: 2,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
         padding: const EdgeInsets.all(16),
         children: items.map((it) {
           final disponible = it.onTap != null;
@@ -78,7 +78,7 @@ class _SectionTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(item.icon, size: 32, color: Colors.white),
+                Icon(item.icon, size: 40, color: Colors.white),
                 const SizedBox(height: 8),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4.0),
@@ -87,7 +87,7 @@ class _SectionTile extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                 ),
               ],
