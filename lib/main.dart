@@ -273,8 +273,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icono, size: 26, color: Colors.white),
-              const SizedBox(height: 6),
+              Icon(icono, size: 44, color: Colors.white),
+              const SizedBox(height: 10),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4.0),
                 child: Text(
@@ -282,7 +282,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                 ),
               ),
             ],
@@ -312,9 +312,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             Expanded(
               child: GridView.count(
-                crossAxisCount: 3,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
+                crossAxisCount: 2,
+                crossAxisSpacing: 16,
+                mainAxisSpacing: 16,
                 padding: const EdgeInsets.all(16),
                 children: [
                   // ✨ Home v2: categorías en vez de 9 botones sueltos. Cada
