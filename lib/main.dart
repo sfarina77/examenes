@@ -287,10 +287,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               padding: const EdgeInsets.only(top: 20, bottom: 5),
               child: Image.asset('assets/images/elencantologo.png', height: 60, errorBuilder: (c, e, s) => const SizedBox(height: 60)),
             ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 15),
-              child: Text('By FESAGOLF', style: TextStyle(color: Color(0xFF1B5E20), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 2.0)),
-            ),
             Expanded(
               child: GridView.count(
                 crossAxisCount: 2, 

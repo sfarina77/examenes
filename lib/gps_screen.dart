@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart'; // ✨ INYECTADO: p
 import 'package:battery_plus/battery_plus.dart'; // ✨ INYECTADO: modo ahorro automático según batería real del equipo
 import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
 import 'cart_request_service.dart'; // ✨ INYECTADO: reutiliza el mismo servicio de "Solicitar carrito" que cart_screen.dart
+import 'caddie_chat_panel.dart'; // ✨ INYECTADO: Árbitro Virtual en hoja deslizable, sin salir del GPS
 
 class HoleGpsScreen extends StatefulWidget {
   final int holeNumber;
@@ -1446,6 +1447,62 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     );
   }
 
+  // ✨ INYECTADO: abre el Árbitro Virtual sobre el mapa, sin navegar a otra
+  // pantalla — así no se pierde la posición GPS ni el cronómetro del hoyo.
+  // Usa una hoja deslizable (DraggableScrollableSheet): se puede arrastrar
+  // hacia abajo o tocar fuera para volver al GPS tal como estaba.
+  void _abrirArbitroVirtual() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.65,
+          minChildSize: 0.35,
+          maxChildSize: 0.95,
+          expand: false,
+          builder: (ctx2, scrollController) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Color(0xFFF4F1EA),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(color: Colors.grey.shade400, borderRadius: BorderRadius.circular(2)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.smart_toy, color: Color(0xFF1B5E20)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('Árbitro Virtual', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1B5E20))),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, color: Colors.grey),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: CaddieChatPanel(userId: widget.currentUserId, scrollController: scrollController),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   // ✨ INYECTADO: lista desplegable con todos los jugadores del grupo para
   // anotar el golpe del hoyo actual — reemplaza la franja horizontal de
   // fichas (no entraban cómodamente los 4 jugadores). Lista vertical, así
@@ -2231,6 +2288,17 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       }
                     });
                   },
+                ),
+                // ✨ INYECTADO: Árbitro Virtual — abre una hoja deslizable
+                // sobre el mapa (DraggableScrollableSheet) para preguntar
+                // reglas sin salir del GPS. Se puede arrastrar hacia abajo
+                // o tocar fuera para volver al mapa tal como estaba.
+                const SizedBox(height: 10),
+                FloatingActionButton(
+                  mini: true, heroTag: "btn_reglas",
+                  backgroundColor: Colors.black87,
+                  onPressed: _abrirArbitroVirtual,
+                  child: const Icon(Icons.gavel, color: Colors.white70, size: 20),
                 ),
                 // ✨ INYECTADO: anotar golpes — abre la lista vertical de
                 // jugadores del grupo (ver _mostrarListaAnotarGolpes).
