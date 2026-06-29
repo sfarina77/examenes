@@ -28,7 +28,27 @@ import 'cart_screen.dart';
 import 'emergency_screen.dart';
 import 'socio_register_screen.dart';
 import 'socio_invitacion_screen.dart';
-import 'mi_perfil_screen.dart';
+import 'secciones_menu.dart';
+
+// ── Datos de menú reutilizados en la sección "Restaurantes" del home ───────
+// (mismos platos que ya existían en club_screen.dart; se duplican aquí a
+// propósito para no acoplar esta pantalla a los widgets privados de esa
+// otra pantalla — cuando el menú venga del backend, esto se reemplaza por
+// una sola fuente de verdad).
+const List<Map<String, String>> _kMenuHoyo19 = [
+  {'item': 'Filete de res', 'precio': '\$22.00'},
+  {'item': 'Costillas BBQ', 'precio': '\$18.00'},
+  {'item': 'Ensalada César', 'precio': '\$10.00'},
+  {'item': 'Tabla de quesos', 'precio': '\$14.00'},
+  {'item': 'Cerveza artesanal', 'precio': '\$5.00'},
+];
+const List<Map<String, String>> _kMenuAnil = [
+  {'item': 'Ceviche de camarón', 'precio': '\$12.50'},
+  {'item': 'Alitas BBQ', 'precio': '\$9.00'},
+  {'item': 'Club Sandwich', 'precio': '\$8.50'},
+  {'item': 'Nachos con guacamole', 'precio': '\$7.00'},
+  {'item': 'Limonada natural', 'precio': '\$3.00'},
+];
 
 // ✨ INYECTADO: clave global del Navigator — la usan los widgets que viven
 // FUERA del árbol normal de pantallas (las insignias flotantes de
@@ -296,15 +316,82 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 mainAxisSpacing: 12,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  _buildMenuButton('Agenda TeeTime', Icons.calendar_month, const Color(0xFF1B5E20), () { Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)));}),
-                  _buildMenuButton('Club', Icons.flag, Colors.blueGrey, () { Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName))); }),
-                  _buildMenuButton('Carrito Alimentos', Icons.restaurant_menu, Colors.orange, () { Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName))); }),
-                  _buildMenuButton('Asistencia', Icons.support_agent, Colors.redAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName))); }),
-                  _buildMenuButton('Handicap', Icons.trending_up, Colors.blueAccent, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen())); }),
-                  _buildMenuButton('Reglas de Golf', Icons.menu_book, Colors.teal, () { Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen())); }),
-                  _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () { Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName))); }),
-                  _buildMenuButton('Tarjetas', Icons.history_edu, Colors.indigo, () { Navigator.push(context, MaterialPageRoute(builder: (context) => TarjetasHistorialScreen(userId: widget.userId, userName: widget.userName))); }),
-                  _buildMenuButton('Mi Perfil', Icons.person, Colors.brown, () { Navigator.push(context, MaterialPageRoute(builder: (context) => MiPerfilScreen(userId: widget.userId, userName: widget.userName))); }),
+                  // ✨ Home v2: categorías en vez de 9 botones sueltos. Cada
+                  // tarjeta abre un SectionGridScreen con sus items; lo que
+                  // ya existe navega a su pantalla real, lo que todavía no
+                  // se construyó aparece en gris como "Próximamente".
+                  _buildMenuButton('Golf', Icons.golf_course, const Color(0xFF1B5E20), () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
+                      titulo: 'Golf',
+                      items: [
+                        SectionItem(label: 'Tee Time', icon: Icons.calendar_month, color: const Color(0xFF1B5E20),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)))),
+                        SectionItem(label: 'Carrito', icon: Icons.restaurant_menu, color: Colors.orange,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName)))),
+                        SectionItem(label: 'Asistencia', icon: Icons.support_agent, color: Colors.redAccent,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName)))),
+                        const SectionItem(label: 'Reservas', icon: Icons.event_seat, color: Colors.blueGrey),
+                        SectionItem(label: 'Handicap', icon: Icons.trending_up, color: Colors.blueAccent,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen()))),
+                        SectionItem(label: 'Marshall Virtual', icon: Icons.menu_book, color: Colors.teal,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen()))),
+                        SectionItem(label: 'Tarjetas', icon: Icons.history_edu, color: Colors.indigo,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TarjetasHistorialScreen(userId: widget.userId, userName: widget.userName)))),
+                        const SectionItem(label: 'Reserva de Clases', icon: Icons.school, color: Colors.deepPurple),
+                        SectionItem(label: 'Eventos', icon: Icons.event_available, color: Colors.purple,
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName)))),
+                      ],
+                    )));
+                  }),
+                  _buildMenuButton('Club', Icons.workspace_premium, Colors.blueGrey, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
+                  }),
+                  _buildMenuButton('Restaurantes', Icons.restaurant, Colors.deepOrange, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
+                      titulo: 'Restaurantes',
+                      items: [
+                        SectionItem(label: 'Hoyo 19 (Hombres)', icon: Icons.sports_bar, color: const Color(0xFF1B5E20),
+                          onTap: () => mostrarMenuRestauranteSimple(context, 'Hoyo 19', _kMenuHoyo19)),
+                        SectionItem(label: 'Hoyo 19 (Mujeres)', icon: Icons.sports_bar, color: const Color(0xFF1B5E20),
+                          onTap: () => mostrarMenuRestauranteSimple(context, 'Hoyo 19', _kMenuHoyo19)),
+                        const SectionItem(label: 'Mulligans', icon: Icons.local_bar, color: Colors.brown),
+                        SectionItem(label: 'El Añil', icon: Icons.pool, color: const Color(0xFF0277BD),
+                          onTap: () => mostrarMenuRestauranteSimple(context, 'El Añil', _kMenuAnil)),
+                        const SectionItem(label: 'Tennis', icon: Icons.local_cafe, color: Colors.teal),
+                        const SectionItem(label: 'Terraza', icon: Icons.deck, color: Colors.amber),
+                        const SectionItem(label: 'Especiales', icon: Icons.star, color: Colors.pink),
+                      ],
+                    )));
+                  }),
+                  _buildMenuButton('Raqueta', Icons.sports_tennis, Colors.purple, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
+                      titulo: 'Raqueta',
+                      items: [
+                        SectionItem(label: 'Reserva de Cancha', icon: Icons.calendar_today, color: Colors.purple),
+                        SectionItem(label: 'Reserva de Clases', icon: Icons.school, color: Colors.deepPurple),
+                      ],
+                    )));
+                  }),
+                  _buildMenuButton('GYM', Icons.fitness_center, Colors.blueAccent, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
+                      titulo: 'GYM',
+                      items: [
+                        SectionItem(label: 'Máquinas', icon: Icons.fitness_center, color: Colors.blueAccent),
+                        SectionItem(label: 'Actividades', icon: Icons.directions_run, color: Colors.indigo),
+                      ],
+                    )));
+                  }),
+                  _buildMenuButton('Locker', Icons.checkroom, Colors.brown, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
+                      titulo: 'Locker',
+                      items: [
+                        SectionItem(label: 'Peluquería (Damas)', icon: Icons.content_cut, color: Colors.pink),
+                        SectionItem(label: 'Masajes', icon: Icons.spa, color: Colors.teal),
+                        SectionItem(label: 'Turco', icon: Icons.hot_tub, color: Colors.deepOrange),
+                        SectionItem(label: 'Jacuzzi', icon: Icons.bathtub, color: Colors.blue),
+                      ],
+                    )));
+                  }),
                 ],
               ),
             ),

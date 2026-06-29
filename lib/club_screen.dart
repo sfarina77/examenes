@@ -16,6 +16,7 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'main.dart';
+import 'mi_perfil_screen.dart';
 
 // ─── Paleta ─────────────────────────────────────────────────────────────────
 const _kVerde      = Color(0xFF1B5E20);
@@ -164,6 +165,13 @@ class ClubScreen extends StatefulWidget {
   final String userName;
   final String userId;
   final String memberNumber;
+  // ✨ Home v2: el menú principal ahora tiene una categoría "Club" con 4
+  // tarjetas (Perfiles, Carnet, Invitaciones, Estado de Cuenta). Las tres
+  // últimas abren esta misma pantalla y, si viene seteado, este parámetro
+  // hace que se abra automáticamente el modal correspondiente al llegar
+  // ('carnet' | 'estado_cuenta' | 'invitar'), en vez de obligar a un tap
+  // adicional sobre el botón correcto.
+  final String? autoAbrir;
 
   const ClubScreen({
     super.key,
@@ -172,6 +180,7 @@ class ClubScreen extends StatefulWidget {
     this.userName     = 'Socio',
     this.userId       = '0',
     this.memberNumber = 'EC-00001',
+    this.autoAbrir,
   });
 
   @override
@@ -180,6 +189,27 @@ class ClubScreen extends StatefulWidget {
 
 class _ClubScreenState extends State<ClubScreen> {
   final _pinController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoAbrir != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (widget.autoAbrir) {
+          case 'carnet':
+            _mostrarCarnet();
+            break;
+          case 'estado_cuenta':
+            _mostrarEstadoCuenta();
+            break;
+          case 'invitar':
+            _mostrarInvitarAmigo();
+            break;
+        }
+      });
+    }
+  }
 
   @override
   void dispose() { _pinController.dispose(); super.dispose(); }
@@ -453,7 +483,14 @@ class _ClubScreenState extends State<ClubScreen> {
           if (widget.features.isCarnetEnabled)
             _Pad(child: _Btn(label: 'Mi Carnet Digital', icon: Icons.badge_outlined, sub: widget.memberNumber, enabled: true, onTap: _mostrarCarnet)),
 
-          // ── 2. SERVICIOS (fila de dos) ────────────────────────────────
+          // ── 2. MI PERFIL ───────────────────────────────────────────────
+          // ✨ Home v2: "Perfiles" es una de las 4 tarjetas de la categoría
+          // Club — vive en su propia pantalla (mi_perfil_screen.dart), no
+          // en un modal como Carnet/Estado de Cuenta/Invitar Amigo.
+          _Pad(child: _Btn(label: 'Mi Perfil', icon: Icons.person_outline, sub: 'Datos personales y foto', enabled: true,
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MiPerfilScreen(userId: int.tryParse(widget.userId) ?? 0, userName: widget.userName))))),
+
+          // ── 3. SERVICIOS (fila de dos) ────────────────────────────────
           const _SecTitle('Servicios'),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -464,19 +501,10 @@ class _ClubScreenState extends State<ClubScreen> {
             ]),
           ),
 
-          // ── 3. MULLIGANS ──────────────────────────────────────────────
-          _Pad(child: _Btn(label: 'Reservar en Mulligans', icon: Icons.local_bar_outlined, sub: 'Bar exclusivo · Adultos', enabled: widget.features.isMulligansEnabled, onTap: _mostrarMulligans, wide: true)),
-
-          // ── 4. RESTAURANTES ───────────────────────────────────────────
-          if (widget.features.isRestaurantesEnabled) ...[
-            const _SecTitle('Restaurantes'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(children: _kRestaurantes.map((r) => Expanded(child: Padding(padding: EdgeInsets.only(right: r == _kRestaurantes.last ? 0 : 12), child: _RestCard(info: r, onTap: () => _mostrarMenu(r))))).toList()),
-            ),
-          ],
-
-          // ── 5. EVENTOS ────────────────────────────────────────────────
+          // ── 4. EVENTOS ────────────────────────────────────────────────
+          // (Restaurantes, Raqueta/Amenidades, Mulligans, etc. se movieron
+          // a sus propias categorías en el home — ver secciones_menu.dart —
+          // para no duplicar contenido en dos pantallas distintas.)
           if (widget.features.isEventosEnabled) ...[
             const _SecTitle('Próximos Eventos'),
             SizedBox(
@@ -485,20 +513,6 @@ class _ClubScreenState extends State<ClubScreen> {
                 scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: _kEventos.length,
                 itemBuilder: (_, i) => _EventCard(evento: _kEventos[i]),
-              ),
-            ),
-          ],
-
-          // ── 6. AMENIDADES ─────────────────────────────────────────────
-          if (widget.features.isAmenidadesEnabled) ...[
-            const _SecTitle('Amenidades'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: GridView.builder(
-                physics: const NeverScrollableScrollPhysics(), shrinkWrap: true,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.1),
-                itemCount: _kAmenidades.length,
-                itemBuilder: (_, i) => _AmenTile(a: _kAmenidades[i]),
               ),
             ),
           ],
@@ -512,6 +526,12 @@ class _ClubScreenState extends State<ClubScreen> {
 // ══════════════════════════════════════════════════════════════════════════════
 // WIDGETS INTERNOS
 // ══════════════════════════════════════════════════════════════════════════════
+// Nota: _RestCard/_RestInfo/_kRestaurantes/_mostrarMenu (arriba) y
+// _AmenidadInfo/_kAmenidades/_AmenTile (más abajo) quedaron sin usar en este
+// archivo — Restaurantes y Amenidades se movieron a sus propias categorías
+// del home (ver secciones_menu.dart), que usa una UI más simple. Se dejan
+// sin borrar por si se quiere reusar esa versión más elaborada (con menús
+// reales y la reserva de Mulligans) más adelante.
 
 /// Tarjeta premium tipo crédito del socio
 class _MemberCard extends StatelessWidget {
