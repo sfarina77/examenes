@@ -329,7 +329,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)))),
                         SectionItem(label: 'Carrito', icon: Icons.restaurant_menu, color: Colors.orange,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName)))),
-                        SectionItem(label: 'Asistencia', icon: Icons.support_agent, color: Colors.redAccent,
+                        SectionItem(label: 'Asistencia en Cancha', icon: Icons.support_agent, color: Colors.redAccent,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName)))),
                         const SectionItem(label: 'Reservas', icon: Icons.event_seat, color: Colors.blueGrey),
                         SectionItem(label: 'Handicap', icon: Icons.trending_up, color: Colors.blueAccent,
@@ -339,8 +339,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         SectionItem(label: 'Tarjetas', icon: Icons.history_edu, color: Colors.indigo,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TarjetasHistorialScreen(userId: widget.userId, userName: widget.userName)))),
                         const SectionItem(label: 'Reserva de Clases', icon: Icons.school, color: Colors.deepPurple),
-                        SectionItem(label: 'Eventos', icon: Icons.event_available, color: Colors.purple,
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName)))),
                       ],
                     )));
                   }),
@@ -390,8 +388,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         SectionItem(label: 'Masajes', icon: Icons.spa, color: Colors.teal),
                         SectionItem(label: 'Turco', icon: Icons.hot_tub, color: Colors.deepOrange),
                         SectionItem(label: 'Jacuzzi', icon: Icons.bathtub, color: Colors.blue),
+                        SectionItem(label: 'Otros', icon: Icons.more_horiz, color: Colors.grey),
                       ],
                     )));
+                  }),
+                  // ✨ Eventos: es global (no solo de golf), por eso es ícono
+                  // principal en vez de estar dentro de la sección Golf.
+                  _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName)));
+                  }),
+                  // ✨ Mi Carnet: acceso directo al carnet digital (mismo modal
+                  // que dentro de Club), para no tener que entrar a Club primero.
+                  _buildMenuButton('Mi Carnet', Icons.badge, Colors.teal, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'carnet')));
                   }),
                 ],
               ),

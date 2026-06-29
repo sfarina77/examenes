@@ -501,21 +501,9 @@ class _ClubScreenState extends State<ClubScreen> {
             ]),
           ),
 
-          // ── 4. EVENTOS ────────────────────────────────────────────────
-          // (Restaurantes, Raqueta/Amenidades, Mulligans, etc. se movieron
-          // a sus propias categorías en el home — ver secciones_menu.dart —
-          // para no duplicar contenido en dos pantallas distintas.)
-          if (widget.features.isEventosEnabled) ...[
-            const _SecTitle('Próximos Eventos'),
-            SizedBox(
-              height: 128,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: _kEventos.length,
-                itemBuilder: (_, i) => _EventCard(evento: _kEventos[i]),
-              ),
-            ),
-          ],
+          // Nota: "Eventos" ya no vive aquí — ahora es un ícono principal en
+          // el home (es global, no exclusivo de Club). Ver secciones_menu.dart
+          // y main.dart (_buildMenuButton('Eventos', ...)).
 
         ]),
       ),

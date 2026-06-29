@@ -72,12 +72,14 @@ class _SectionTile extends StatelessWidget {
               end: Alignment.bottomRight,
             ),
           ),
-          child: Stack(children: [
+          child: Stack(alignment: Alignment.center, children: [
             Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(item.icon, size: 26, color: Colors.white),
-                const SizedBox(height: 6),
+                Icon(item.icon, size: 32, color: Colors.white),
+                const SizedBox(height: 8),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4.0),
                   child: Text(
@@ -85,7 +87,7 @@ class _SectionTile extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ),
               ],
