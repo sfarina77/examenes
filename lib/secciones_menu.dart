@@ -100,6 +100,84 @@ class _SectionTile extends StatelessWidget {
   }
 }
 
+// ── Reserva de mesa (solo Mulligans — los demás restaurantes del club son
+// de paso/bar, sin reserva) ──────────────────────────────────────────────────
+void mostrarReservaMesaMulligans(BuildContext context) {
+  DateTime fecha = DateTime.now().add(const Duration(days: 1));
+  TimeOfDay hora = const TimeOfDay(hour: 19, minute: 0);
+  int personas = 2;
+
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.white,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (sheetCtx) => StatefulBuilder(
+      builder: (ctx, setStateSheet) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
+          const SizedBox(height: 14),
+          const Row(children: [
+            Icon(Icons.local_bar, color: Color(0xFF1B5E20)),
+            SizedBox(width: 8),
+            Text('Reservar Mesa · Mulligans', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF1B5E20))),
+          ]),
+          const SizedBox(height: 8),
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.calendar_today, color: Color(0xFF1B5E20)),
+            title: const Text('Fecha'),
+            subtitle: Text('${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')}/${fecha.year}'),
+            onTap: () async {
+              final picked = await showDatePicker(context: ctx, initialDate: fecha, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 60)));
+              if (picked != null) setStateSheet(() => fecha = picked);
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.access_time, color: Color(0xFF1B5E20)),
+            title: const Text('Hora'),
+            subtitle: Text(hora.format(ctx)),
+            onTap: () async {
+              final picked = await showTimePicker(context: ctx, initialTime: hora);
+              if (picked != null) setStateSheet(() => hora = picked);
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.people_outline, color: Color(0xFF1B5E20)),
+            title: const Text('Personas'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: personas > 1 ? () => setStateSheet(() => personas--) : null),
+              Text('$personas', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: personas < 12 ? () => setStateSheet(() => personas++) : null),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: () {
+                final horaTxt = hora.format(ctx);
+                Navigator.pop(sheetCtx);
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('Reserva enviada: $personas personas · ${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')} a las $horaTxt.'),
+                  backgroundColor: const Color(0xFF1B5E20),
+                ));
+              },
+              child: const Text('Confirmar Reserva', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ]),
+      ),
+    ),
+  );
+}
+
 // ── Menú simple de restaurante (bottom sheet liviano, sin depender de
 // los widgets privados de club_screen.dart) ─────────────────────────────────
 void mostrarMenuRestauranteSimple(BuildContext context, String nombre, List<Map<String, String>> menu) {
