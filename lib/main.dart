@@ -794,7 +794,6 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
                     final availableSlots = teeTime['available_slots'] ?? 0;
                     final bool amIPlaying = teeTime['am_i_playing'] ?? false;
                     List<dynamic> playersRaw = teeTime['booked_players'] ?? [];
-                    List<String> playerNames = playersRaw.map((p) { String status = p['status'] == 'pending' ? '🕒' : '✅'; return '${p['name']} ($status)'; }).toList();
                     
                     // Determinar si el tee time ya pasó
                     final now = DateTime.now();
@@ -843,8 +842,49 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
                             ),
                             const SizedBox(height: 8),
                             Row(children: [Icon(Icons.group, size: 16, color: textColor), const SizedBox(width: 4), Text('Disponibles: $availableSlots', style: TextStyle(color: textColor, fontWeight: FontWeight.bold))]),
-                            if (playerNames.isNotEmpty)
-                              Padding(padding: const EdgeInsets.only(top: 8.0), child: Text('Jugadores: ${playerNames.join(", ")}', style: TextStyle(color: isPast ? Colors.grey.shade400 : Colors.black87, fontStyle: FontStyle.italic, fontSize: 13))),
+                            if (playersRaw.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8.0),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: playersRaw.map<Widget>((p) {
+                                    final String? fotoUrl = p['photo_url'] as String?;
+                                    final bool pendiente = p['status'] == 'pending';
+                                    return Container(
+                                      padding: const EdgeInsets.only(left: 2, right: 8, top: 2, bottom: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(color: (isPast ? Colors.grey.shade300 : textColor).withValues(alpha: 0.4)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          // ✨ INYECTADO: foto de perfil del jugador, mismo
+                                          // patrón que en el leaderboard (CircleAvatar +
+                                          // NetworkImage(photo_url), fallback a ícono).
+                                          CircleAvatar(
+                                            radius: 11,
+                                            backgroundColor: Colors.grey.shade200,
+                                            backgroundImage: (fotoUrl != null && fotoUrl.isNotEmpty) ? NetworkImage(fotoUrl) : null,
+                                            child: (fotoUrl == null || fotoUrl.isEmpty) ? const Icon(Icons.person, size: 12, color: Colors.grey) : null,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '${p['name'] ?? 'Jugador'} ${pendiente ? '🕒' : '✅'}',
+                                            style: TextStyle(
+                                              color: isPast ? Colors.grey.shade400 : Colors.black87,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -67,6 +67,14 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
     return (hi * (126 / 113) + (67.8 - 72)).round();
   }
 
+  // Formato estilo PGA: score relativo al par de los hoyos jugados.
+  // 0 -> "E" (even), positivo -> "+n", negativo -> "-n" (el signo ya viene
+  // incluido en el número negativo, solo agregamos el "+" si es positivo).
+  String _formatoPar(int toPar) {
+    if (toPar == 0) return 'E';
+    return toPar > 0 ? '+$toPar' : '$toPar';
+  }
+
   Color _colorPosicion(int pos) {
     if (pos == 1) return const Color(0xFFFFD700); // Oro
     if (pos == 2) return const Color(0xFFC0C0C0); // Plata
@@ -203,6 +211,7 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                                 ?? _calcularCourseHandicap(p['handicap_index']);
                             final int gross    = (p['total_gross'] as num?)?.toInt() ?? 0;
                             final int neto     = (p['total_net'] as num?)?.toInt() ?? (gross - courseHcp);
+                            final int grossToPar = (p['gross_to_par'] as num?)?.toInt() ?? 0;
                             final int pts      = (p['total_stableford'] as num?)?.toInt() ?? 0;
                             final int hoyos    = (p['holes_played'] as num?)?.toInt() ?? 0;
                             final int hoyoActual = (p['current_hole'] as num?)?.toInt() ?? 1;
@@ -301,8 +310,8 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                                     // HCP cancha
                                     SizedBox(width: 44, child: Center(child: _buildStatBox('HCP', '$courseHcp', Colors.blueGrey))),
 
-                                    // Gross
-                                    SizedBox(width: 44, child: Center(child: _buildStatBox('GROSS', gross > 0 ? '$gross' : '-', Colors.black87))),
+                                    // Gross — estilo PGA: relativo al par de los hoyos jugados
+                                    SizedBox(width: 44, child: Center(child: _buildStatBox('GROSS', hoyos > 0 ? _formatoPar(grossToPar) : '-', Colors.black87))),
 
                                     // Neto
                                     SizedBox(width: 44, child: Center(child: _buildStatBox('NETO', gross > 0 ? '$neto' : '-', Colors.blue.shade700))),

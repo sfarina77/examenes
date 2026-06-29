@@ -68,6 +68,12 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
     return (_toDouble(hcpIndex) * (126 / 113) + (67.8 - 72)).round();
   }
 
+  // Formato estilo PGA: score relativo al par de los hoyos jugados.
+  String _formatoPar(int toPar) {
+    if (toPar == 0) return 'E';
+    return toPar > 0 ? '+$toPar' : '$toPar';
+  }
+
   Color _colorPos(int pos) {
     if (pos == 1) return const Color(0xFFFFD700);
     if (pos == 2) return const Color(0xFFB0BEC5);
@@ -145,8 +151,8 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
                   const SizedBox(width: 10),
                   const Expanded(child: Text('JUGADOR', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 0.8))),
                   _colHeader('HCP', 46),
-                  _colHeader('GROSS', 52),
-                  _colHeader('NETO ▼', 56),
+                  _colHeader('GROSS ▼', 52),
+                  _colHeader('NETO', 56),
                 ],
               ),
             ),
@@ -186,7 +192,9 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
     final int courseHcp  = tieneHcp ? _calcularCourseHcp(p['handicap_index']) : 0;
     final int gross      = _toInt(p['total_gross']) > 0 ? _toInt(p['total_gross']) : _toInt(p['score']);
     final int neto       = _toInt(p['total_net'])   > 0 ? _toInt(p['total_net'])   : (gross > 0 && tieneHcp ? gross - courseHcp : 0);
+    final int grossToPar = _toInt(p['gross_to_par']);
     final int hoyos      = _toInt(p['holes_played']);
+    final String? fotoUrl = p['photo_url'] as String?;
     final bool tieneScore  = gross > 0;
     final bool terminado   = hoyos >= 18;
     final bool esLider     = pos == 1;
@@ -214,6 +222,16 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
                 child: Text('$pos',
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
               ),
+            ),
+            const SizedBox(width: 10),
+
+            // Foto del socio (carnet), igual que en live_leaderboard.dart.
+            // Si no tiene foto o falla la carga, cae a un ícono de persona.
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: Colors.grey.shade200,
+              backgroundImage: (fotoUrl != null && fotoUrl.isNotEmpty) ? NetworkImage(fotoUrl) : null,
+              child: (fotoUrl == null || fotoUrl.isEmpty) ? const Icon(Icons.person, size: 16, color: Colors.grey) : null,
             ),
             const SizedBox(width: 10),
 
@@ -246,8 +264,8 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
             // HCP
             SizedBox(width: 46, child: _stat(tieneHcp ? '$courseHcp' : '-', Colors.blueGrey.shade600)),
 
-            // Gross
-            SizedBox(width: 52, child: _stat(tieneScore ? '$gross' : '-', Colors.black87)),
+            // Gross — estilo PGA: relativo al par de los hoyos jugados
+            SizedBox(width: 52, child: _stat(tieneScore ? _formatoPar(grossToPar) : '-', Colors.black87)),
 
             // Neto — destacado
             SizedBox(
