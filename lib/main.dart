@@ -1424,12 +1424,19 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     }
   }
 
-  // Colores PDF de cada tee
+  // ✨ RESTAURADO (28/jun): volvemos al modelo de tarjeta "clásico" de una
+  // sola página — el que se usaba antes de que creciera a 2 páginas con
+  // yardajes por tee, rating/slope y puntos Stableford por hoyo. Este es
+  // más simple y legible: dos tablas (ida/vuelta) con insignia de tee y
+  // hándicap por jugador, totales, y firmas — igual que la tarjeta de
+  // referencia que el club ya venía usando.
+
+  // Colores PDF de la insignia de tee de cada jugador
   static const Map<String, PdfColor> _kPdfTeeColors = {
     'Doradas': PdfColors.amber,
     'Negras':  PdfColor.fromInt(0xFF212121),
     'Azules':  PdfColors.blue800,
-    'Blancas': PdfColors.grey200,
+    'Blancas': PdfColors.grey300,
     'Grises':  PdfColors.grey500,
     'Verdes':  PdfColors.green800,
   };
@@ -1442,395 +1449,242 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     'Verdes':  PdfColors.white,
   };
 
-  pw.Widget _pdfHoyo(int holeNum) {
-    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
-    final yards = kYardasElEncanto[holeNum] ?? {};
-    final p0holes = playersData.isNotEmpty ? playersData[0]['holes'] as List : [];
-    final holeInfo0 = p0holes.isNotEmpty ? p0holes.firstWhere((h) => h['hole'] == holeNum, orElse: () => {'par': 4, 'stroke_index': holeNum}) : {'par': 4, 'stroke_index': holeNum};
-    final par = (holeInfo0['par'] ?? 4) as int;
-    final si  = (holeInfo0['stroke_index'] ?? holeNum) as int;
+  // Anchos de columna compartidos por las dos tablas (puntos PDF)
+  static const double _kPdfWLabel1 = 90;  // Hoyo / Par / Hcp / nombre (tabla IDA)
+  static const double _kPdfWTee    = 70;  // insignia de tee
+  static const double _kPdfWHcp    = 50;  // hándicap de juego / índice de hándicap del hoyo
+  static const double _kPdfWHole   = 40;  // cada columna de hoyo (1 a 18)
+  static const double _kPdfWSum    = 60;  // IDA / VTA / Total / Neto
+  static const double _kPdfWLabel2 =
+      _kPdfWLabel1 + _kPdfWTee + _kPdfWHcp; // 210 — mismo ancho que las 3 primeras columnas de la tabla IDA, para que ambas tablas queden alineadas a la izquierda
 
-    // Celdas de tee con yardajes
-    final teeCells = teeNames.map((tee) {
-      final bg  = _kPdfTeeColors[tee]!;
-      final txt = _kPdfTeeTxtColors[tee]!;
-      return pw.Container(
-        width: 38, height: 20,
-        color: bg,
-        alignment: pw.Alignment.center,
-        child: pw.Text('${yards[tee] ?? '-'}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)),
-      );
-    }).toList();
-
-    // Celdas de jugadores
-    final playerCells = playersData.map((p) {
-      final holeData = (p['holes'] as List).firstWhere((h) => h['hole'] == holeNum, orElse: () => {});
-      final strokes = holeData['strokes'];
-      final ch = _hcpParaJugador(p);
-      String scoreText = '-';
-      String subText = '';
-      if (strokes != null) {
-        final neto = _calcularNeto(strokes as int, ch, si);
-        final pts  = _calcularStableford(neto, par);
-        scoreText = '$strokes';
-        subText   = 'N:$neto · ${pts}pts';
-      }
-      return pw.Container(
-        width: 62, height: 20,
-        decoration: pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-        alignment: pw.Alignment.center,
-        child: strokes != null
-          ? pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-              pw.Text(scoreText, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-              pw.Text(subText, style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700)),
-            ])
-          : pw.Text('-', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey400)),
-      );
-    }).toList();
-
-    final rowBg = holeNum.isOdd ? PdfColors.white : PdfColors.grey50;
+  pw.Widget _pdfCelda(String texto, double w, {
+    PdfColor? bg,
+    PdfColor? color,
+    bool bold = false,
+    double fontSize = 9,
+    double h = 20,
+    pw.Border? border,
+  }) {
     return pw.Container(
-      color: rowBg,
-      child: pw.Row(children: [
-        // Número hoyo
-        pw.Container(width: 24, height: 20, alignment: pw.Alignment.center,
-          child: pw.Text('$holeNum', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
-        // Tees
-        ...teeCells,
-        // Par
-        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
-          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
-          child: pw.Text('$par', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-        // SI (HCP hoyo)
-        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
-          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-          child: pw.Text('$si', style: const pw.TextStyle(fontSize: 8, color: PdfColors.orange))),
-        // Jugadores
-        ...playerCells,
-      ]),
+      width: w, height: h,
+      alignment: pw.Alignment.center,
+      decoration: pw.BoxDecoration(color: bg, border: border),
+      child: pw.Text(texto, style: pw.TextStyle(
+        fontSize: fontSize,
+        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        color: color ?? PdfColors.black,
+      )),
     );
   }
 
-  pw.Widget _pdfTotalesRow(List<int> holes, String label) {
-    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
-    final totYards = teeNames.map((tee) {
-      int sum = 0;
-      for (final h in holes) { sum += kYardasElEncanto[h]?[tee] ?? 0; }
-      return sum;
-    }).toList();
-    final parSum = holes.fold<int>(0, (s, h) {
-      final p0holes = playersData.isNotEmpty ? playersData[0]['holes'] as List : [];
-      final hd = p0holes.isNotEmpty ? p0holes.firstWhere((hh) => hh['hole'] == h, orElse: () => {'par': 4}) : {'par': 4};
-      return s + (hd['par'] as int? ?? 4);
-    });
+  Map<String, dynamic> _pdfHoleInfo(int holeNum) {
+    final p0holes = playersData.isNotEmpty ? playersData[0]['holes'] as List : [];
+    return p0holes.isNotEmpty
+        ? Map<String, dynamic>.from(p0holes.firstWhere((h) => h['hole'] == holeNum, orElse: () => {'par': 4, 'stroke_index': holeNum}))
+        : {'par': 4, 'stroke_index': holeNum};
+  }
 
-    final playerTotCells = playersData.map((p) {
-      int gross = 0, pts = 0;
-      for (final h in holes) {
-        final hd = (p['holes'] as List).firstWhere((hh) => hh['hole'] == h, orElse: () => {});
-        if (hd['strokes'] != null) {
-          final si = (hd['stroke_index'] ?? hd['hole']) as int;
-          final par = (hd['par'] ?? 4) as int;
-          final g = hd['strokes'] as int;
-          final neto = _calcularNeto(g, _hcpParaJugador(p), si);
-          gross += g;
-          pts += _calcularStableford(neto, par);
-        }
-      }
-      return pw.Container(
-        width: 62, height: 20,
-        decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
-        alignment: pw.Alignment.center,
-        child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-          pw.Text(gross > 0 ? '$gross' : '-', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-          if (gross > 0) pw.Text('${pts}pts', style: const pw.TextStyle(fontSize: 6, color: PdfColors.orange)),
-        ]),
-      );
-    }).toList();
-
-    return pw.Container(
-      color: PdfColors.green100,
-      child: pw.Row(children: [
-        pw.Container(width: 24, height: 20, alignment: pw.Alignment.center,
-          child: pw.Text(label, style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-        ...teeNames.asMap().entries.map((e) {
-          final tee = e.key < teeNames.length ? teeNames[e.key] : '';
-          final bg  = _kPdfTeeColors[tee] ?? PdfColors.grey200;
-          final txt = _kPdfTeeTxtColors[tee] ?? PdfColors.black;
-          return pw.Container(width: 38, height: 20, color: bg, alignment: pw.Alignment.center,
-            child: pw.Text('${totYards[e.key]}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)));
-        }),
-        pw.Container(width: 20, height: 20, alignment: pw.Alignment.center,
-          decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
-          child: pw.Text('$parSum', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-        pw.Container(width: 20, height: 20, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5)))),
-        ...playerTotCells,
-      ]),
-    );
+  int _pdfGrossJugador(dynamic p, List<int> holes) {
+    int suma = 0;
+    for (final h in holes) {
+      final hd = (p['holes'] as List).firstWhere((hh) => hh['hole'] == h, orElse: () => {});
+      if (hd['strokes'] != null) suma += hd['strokes'] as int;
+    }
+    return suma;
   }
 
   Future<pw.Document> _generarPDFScorecard() async {
     final doc = pw.Document();
     final fecha = DateTime.now();
     final fechaStr = '${fecha.day.toString().padLeft(2,'0')}/${fecha.month.toString().padLeft(2,'0')}/${fecha.year}';
-    final teeNames = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
+    const borderIzq = pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5));
+    const borderNeto = pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1.2), right: pw.BorderSide(color: PdfColors.black, width: 1.2));
 
-    // ── ENCABEZADO reutilizable ──────────────────────────────
+    // ── ENCABEZADO ───────────────────────────────────────────
     pw.Widget buildHeader() {
       return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('El Encanto Country Club',
-              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
-            pw.Text('Tarjeta de Score Oficial  ·  $fechaStr  ·  ${widget.timeString} hrs',
-              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-          ]),
-          // Resumen jugadores
-          pw.Row(children: playersData.map((p) {
-            final tee = _teeDeJugador(p);
-            final ch  = _hcpParaJugador(p);
-            final hi  = p['handicap_index'] != null ? (p['handicap_index'] as num).toStringAsFixed(1) : '-';
-            final teeColor = _kPdfTeeColors[tee] ?? PdfColors.grey300;
-            final teeTxt   = _kPdfTeeTxtColors[tee] ?? PdfColors.black;
-            return pw.Container(
-              margin: const pw.EdgeInsets.only(left: 8),
-              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: PdfColors.green800, width: 0.5),
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
-              ),
-              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                pw.Text(p['name'] ?? '', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                pw.Row(children: [
-                  pw.Container(width: 10, height: 10, decoration: pw.BoxDecoration(color: teeColor, shape: pw.BoxShape.circle)),
-                  pw.SizedBox(width: 4),
-                  pw.Text('$tee  |  HI: $hi  |  HCP: $ch',
-                    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                ]),
-              ]),
-            );
-          }).toList()),
-        ]),
-        pw.SizedBox(height: 4),
-        pw.Divider(color: PdfColors.green800, thickness: 1),
-        pw.SizedBox(height: 4),
+        pw.Text('El Encanto Country Club',
+          style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
+        pw.Text('Tarjeta de Score Oficial  ·  MEDAL PLAY  ·  $fechaStr  ·  ${widget.timeString} hrs',
+          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+        pw.SizedBox(height: 10),
       ]);
     }
 
-    // ── CABECERA DE COLUMNAS ─────────────────────────────────
-    pw.Widget buildColHeader() {
-      return pw.Container(
-        color: PdfColors.green900,
-        child: pw.Row(children: [
-          pw.Container(width: 24, height: 18, alignment: pw.Alignment.center,
-            child: pw.Text('H', style: pw.TextStyle(fontSize: 8, color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
-          ...teeNames.map((tee) => pw.Container(width: 38, height: 18,
-            color: _kPdfTeeColors[tee],
-            alignment: pw.Alignment.center,
-            child: pw.Text(tee.substring(0, 3).toUpperCase(),
-              style: pw.TextStyle(fontSize: 7, color: _kPdfTeeTxtColors[tee], fontWeight: pw.FontWeight.bold)))),
-          pw.Container(width: 20, height: 18, alignment: pw.Alignment.center,
-            child: pw.Text('PAR', style: pw.TextStyle(fontSize: 7, color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
-          pw.Container(width: 20, height: 18, alignment: pw.Alignment.center,
-            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey600, width: 0.5))),
-            child: pw.Text('HCP', style: pw.TextStyle(fontSize: 7, color: PdfColors.amber, fontWeight: pw.FontWeight.bold))),
-          ...playersData.map((p) => pw.Container(width: 62, height: 18,
-            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey600, width: 0.5))),
-            alignment: pw.Alignment.center,
-            child: pw.Text((p['name'] as String? ?? '').split(' ').first,
-              style: pw.TextStyle(fontSize: 8, color: PdfColors.white, fontWeight: pw.FontWeight.bold)))),
-        ]),
-      );
-    }
+    // ── TABLA IDA (hoyos 1-9) ────────────────────────────────
+    pw.Widget buildTablaIda() {
+      final holes = List.generate(9, (i) => i + 1);
+      final filas = <pw.Widget>[];
 
-    // ── FILA DE RATING/SLOPE ────────────────────────────────
-    pw.Widget buildRatingRow() {
-      return pw.Container(
-        color: PdfColors.grey100,
-        child: pw.Row(children: [
-          pw.Container(width: 24, height: 14, alignment: pw.Alignment.center,
-            child: pw.Text('R/S', style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700))),
-          ...teeNames.map((tee) {
-            final data = kTeesElEncanto[tee]!;
-            return pw.Container(width: 38, height: 14, alignment: pw.Alignment.center,
-              child: pw.Text('${data['rating']}/${data['slope']}',
-                style: const pw.TextStyle(fontSize: 5.5, color: PdfColors.grey700)));
+      // Cabecera
+      filas.add(pw.Row(children: [
+        _pdfCelda('Hoyo', _kPdfWLabel1, bg: PdfColors.green300, bold: true),
+        _pdfCelda('Tee', _kPdfWTee, bg: PdfColors.green300, bold: true),
+        _pdfCelda('HCP', _kPdfWHcp, bg: PdfColors.green300, bold: true),
+        ...holes.map((h) => _pdfCelda('$h', _kPdfWHole, bg: PdfColors.green300, bold: true)),
+        _pdfCelda('IDA', _kPdfWSum, bg: PdfColors.green300, bold: true),
+      ]));
+
+      // Par
+      final parSum = holes.fold<int>(0, (s, h) => s + (_pdfHoleInfo(h)['par'] as int? ?? 4));
+      filas.add(pw.Row(children: [
+        _pdfCelda('Par', _kPdfWLabel1, bold: true),
+        _pdfCelda('', _kPdfWTee),
+        _pdfCelda('', _kPdfWHcp),
+        ...holes.map((h) => _pdfCelda('${_pdfHoleInfo(h)['par'] ?? 4}', _kPdfWHole, bold: true, color: PdfColors.green900)),
+        _pdfCelda('$parSum', _kPdfWSum, bg: PdfColors.green100, bold: true, color: PdfColors.green900),
+      ]));
+
+      // Hcp (índice de dificultad del hoyo)
+      filas.add(pw.Row(children: [
+        _pdfCelda('Hcp', _kPdfWLabel1, bg: PdfColors.amber100, bold: true),
+        _pdfCelda('', _kPdfWTee, bg: PdfColors.amber100),
+        _pdfCelda('', _kPdfWHcp, bg: PdfColors.amber100),
+        ...holes.map((h) => _pdfCelda('${_pdfHoleInfo(h)['stroke_index'] ?? h}', _kPdfWHole, bg: PdfColors.amber100, color: PdfColors.orange900)),
+        _pdfCelda('-', _kPdfWSum, bg: PdfColors.amber100),
+      ]));
+
+      // Una fila por jugador
+      for (final p in playersData) {
+        final uid = (p['user_id'] as num?)?.toInt() ?? 0;
+        final sinHcp = _sinHandicapJugador.contains(uid);
+        final tee = _teeDeJugador(p);
+        final teeBg = _kPdfTeeColors[tee] ?? PdfColors.grey300;
+        final teeTxt = _kPdfTeeTxtColors[tee] ?? PdfColors.black;
+        final gross = _pdfGrossJugador(p, holes);
+        filas.add(pw.Row(children: [
+          _pdfCelda(p['name'] ?? '', _kPdfWLabel1, bold: true),
+          pw.Container(
+            width: _kPdfWTee, height: 20, alignment: pw.Alignment.center,
+            child: pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: pw.BoxDecoration(color: teeBg, borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3))),
+              child: pw.Text(tee, style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: teeTxt)),
+            ),
+          ),
+          _pdfCelda(sinHcp ? 'GROSS' : '${_hcpParaJugador(p)}', _kPdfWHcp, bold: true, fontSize: sinHcp ? 6.5 : 9),
+          ...holes.map((h) {
+            final hd = (p['holes'] as List).firstWhere((hh) => hh['hole'] == h, orElse: () => {});
+            final strokes = hd['strokes'];
+            return _pdfCelda(strokes != null ? '$strokes' : '-', _kPdfWHole, border: borderIzq);
           }),
-          pw.Container(width: 20, height: 14),
-          pw.Container(width: 20, height: 14),
-          ...playersData.map((_) => pw.Container(width: 62, height: 14)),
-        ]),
-      );
+          _pdfCelda(gross > 0 ? '$gross' : '-', _kPdfWSum, bg: PdfColors.green100, bold: true),
+        ]));
+      }
+
+      return pw.Column(children: filas);
     }
 
-    // ── FILA TOTAL GENERAL ──────────────────────────────────
-    pw.Widget buildTotalRow() {
+    // ── TABLA VUELTA (hoyos 10-18) + TOTALES ────────────────
+    pw.Widget buildTablaVuelta() {
+      final holes = List.generate(9, (i) => i + 10);
       final allHoles = List.generate(18, (i) => i + 1);
-      final teeNames2 = ['Doradas', 'Negras', 'Azules', 'Blancas', 'Grises', 'Verdes'];
-      final totYards = teeNames2.map((tee) =>
-        allHoles.fold<int>(0, (s, h) => s + (kYardasElEncanto[h]?[tee] ?? 0))).toList();
+      final filas = <pw.Widget>[];
 
-      return pw.Container(
-        color: PdfColors.green200,
-        child: pw.Row(children: [
-          pw.Container(width: 24, height: 22, alignment: pw.Alignment.center,
-            child: pw.Text('TOT', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-          ...teeNames2.asMap().entries.map((e) {
-            final tee = teeNames2[e.key];
-            final bg  = _kPdfTeeColors[tee]!;
-            final txt = _kPdfTeeTxtColors[tee]!;
-            return pw.Container(width: 38, height: 22, color: bg, alignment: pw.Alignment.center,
-              child: pw.Text('${totYards[e.key]}', style: pw.TextStyle(fontSize: 7, color: txt, fontWeight: pw.FontWeight.bold)));
-          }),
-          pw.Container(width: 20, height: 22, alignment: pw.Alignment.center,
-            decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
-            child: pw.Text('72', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-          pw.Container(width: 20, height: 22, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5)))),
-          ...playersData.map((p) {
-            int gross = 0, pts = 0;
-            for (var h in p['holes']) {
-              if (h['strokes'] != null) {
-                final si = (h['stroke_index'] ?? h['hole']) as int;
-                final par = (h['par'] ?? 4) as int;
-                final g = h['strokes'] as int;
-                gross += g;
-                pts += _calcularStableford(_calcularNeto(g, _hcpParaJugador(p), si), par);
-              }
-            }
-            final ch   = _hcpParaJugador(p);
-            final neto = gross > 0 ? gross - ch : 0;
-            return pw.Container(width: 62, height: 22,
-              decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5))),
-              alignment: pw.Alignment.center,
-              child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-                pw.Text(gross > 0 ? 'G:$gross  N:$neto' : '-',
-                  style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
-                if (gross > 0) pw.Text('Stableford: ${pts}pts',
-                  style: pw.TextStyle(fontSize: 6.5, color: PdfColors.orange, fontWeight: pw.FontWeight.bold)),
-              ]),
-            );
-          }),
-        ]),
-      );
-    }
+      // Cabecera
+      filas.add(pw.Row(children: [
+        _pdfCelda('Hoyo', _kPdfWLabel2, bg: PdfColors.green300, bold: true),
+        ...holes.map((h) => _pdfCelda('$h', _kPdfWHole, bg: PdfColors.green300, bold: true)),
+        _pdfCelda('VTA', _kPdfWSum, bg: PdfColors.green300, bold: true),
+        _pdfCelda('Total', _kPdfWSum, bg: PdfColors.green300, bold: true),
+        _pdfCelda('Neto', _kPdfWSum, bg: PdfColors.black, bold: true, color: PdfColors.white, border: borderNeto),
+      ]));
 
-    // ── FILA HCP / NETO FINAL ───────────────────────────────
-    pw.Widget buildHcpNetoRow() {
-      return pw.Column(children: [
-        // HCP
-        pw.Container(
-          color: PdfColors.blue50,
-          child: pw.Row(children: [
-            pw.Container(width: 24 + 38*6 + 20 + 20, height: 18, alignment: pw.Alignment.centerRight,
-              padding: const pw.EdgeInsets.only(right: 8),
-              child: pw.Text('HANDICAP CANCHA:', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900))),
-            ...playersData.map((p) => pw.Container(width: 62, height: 18,
-              decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-              alignment: pw.Alignment.center,
-              child: pw.Text('${_hcpParaJugador(p)}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900)))),
-          ]),
-        ),
-        // NETO
-        pw.Container(
-          color: PdfColors.green50,
-          child: pw.Row(children: [
-            pw.Container(width: 24 + 38*6 + 20 + 20, height: 18, alignment: pw.Alignment.centerRight,
-              padding: const pw.EdgeInsets.only(right: 8),
-              child: pw.Text('SCORE NETO:', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900))),
-            ...playersData.map((p) {
-              int gross = 0;
-              for (var h in p['holes']) { if (h['strokes'] != null) gross += h['strokes'] as int; }
-              final neto = gross > 0 ? gross - _hcpParaJugador(p) : 0;
-              return pw.Container(width: 62, height: 18,
-                decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-                alignment: pw.Alignment.center,
-                child: pw.Text(gross > 0 ? '$neto' : '-',
-                  style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)));
-            }),
-          ]),
-        ),
-      ]);
+      // Par
+      final parVta = holes.fold<int>(0, (s, h) => s + (_pdfHoleInfo(h)['par'] as int? ?? 4));
+      final parTotal = allHoles.fold<int>(0, (s, h) => s + (_pdfHoleInfo(h)['par'] as int? ?? 4));
+      filas.add(pw.Row(children: [
+        _pdfCelda('Par', _kPdfWLabel2, bold: true),
+        ...holes.map((h) => _pdfCelda('${_pdfHoleInfo(h)['par'] ?? 4}', _kPdfWHole, bold: true, color: PdfColors.green900)),
+        _pdfCelda('$parVta', _kPdfWSum, bg: PdfColors.green100, bold: true, color: PdfColors.green900),
+        _pdfCelda('$parTotal', _kPdfWSum, bold: true, color: PdfColors.green900),
+        _pdfCelda('-', _kPdfWSum, border: borderNeto),
+      ]));
+
+      // Hcp (índice de dificultad del hoyo)
+      filas.add(pw.Row(children: [
+        _pdfCelda('Hcp', _kPdfWLabel2, bg: PdfColors.amber100, bold: true),
+        ...holes.map((h) => _pdfCelda('${_pdfHoleInfo(h)['stroke_index'] ?? h}', _kPdfWHole, bg: PdfColors.amber100, color: PdfColors.orange900)),
+        _pdfCelda('-', _kPdfWSum, bg: PdfColors.amber100),
+        _pdfCelda('-', _kPdfWSum, bg: PdfColors.amber100),
+        _pdfCelda('-', _kPdfWSum, bg: PdfColors.amber100, border: borderNeto),
+      ]));
+
+      // Una fila por jugador
+      for (final p in playersData) {
+        final vta = _pdfGrossJugador(p, holes);
+        final total = _pdfGrossJugador(p, allHoles);
+        final neto = total > 0 ? total - _hcpParaJugador(p) : 0;
+        filas.add(pw.Row(children: [
+          _pdfCelda(p['name'] ?? '', _kPdfWLabel2, bold: true),
+          ...holes.map((h) {
+            final hd = (p['holes'] as List).firstWhere((hh) => hh['hole'] == h, orElse: () => {});
+            final strokes = hd['strokes'];
+            return _pdfCelda(strokes != null ? '$strokes' : '-', _kPdfWHole, border: borderIzq);
+          }),
+          _pdfCelda(vta > 0 ? '$vta' : '-', _kPdfWSum, bg: PdfColors.green100, bold: true),
+          _pdfCelda(total > 0 ? '$total' : '-', _kPdfWSum, bold: true),
+          _pdfCelda(total > 0 ? '$neto' : '-', _kPdfWSum, bold: true, border: borderNeto),
+        ]));
+      }
+
+      return pw.Column(children: filas);
     }
 
     // ── FIRMAS ───────────────────────────────────────────────
     pw.Widget buildFirmas() {
-      return pw.Column(children: [
-        pw.SizedBox(height: 16),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text('FECHA: $fechaStr', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-          pw.Text('Generado por TeeClub', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey400)),
-        ]),
-        pw.SizedBox(height: 12),
+      return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.SizedBox(height: 18),
+        pw.Text('FIRMADO DIGITALMENTE POR:', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
+        pw.SizedBox(height: 8),
         pw.Row(children: playersData.map((p) {
           final signedRaw = p['signed_at'];
           String? firmaLabel;
           if (signedRaw != null) {
             final dt = DateTime.tryParse(signedRaw.toString())?.toLocal();
-            if (dt != null) {
-              firmaLabel = 'Firmado por ${p['name'] ?? ''}\nel ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-            } else {
-              firmaLabel = 'Firmado por ${p['name'] ?? ''}';
-            }
+            firmaLabel = dt != null
+                ? 'Firmado por ${p['name'] ?? ''}\nel ${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}/${dt.year} ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}'
+                : 'Firmado por ${p['name'] ?? ''}';
           }
           return pw.Expanded(
             child: pw.Padding(
               padding: const pw.EdgeInsets.symmetric(horizontal: 6),
-              child: pw.Column(children: [
-                pw.Container(
-                  width: double.infinity,
-                  padding: const pw.EdgeInsets.all(6),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: firmaLabel != null ? PdfColors.green800 : PdfColors.grey400, width: firmaLabel != null ? 1.5 : 0.5),
-                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
-                    color: firmaLabel != null ? PdfColors.green50 : PdfColors.grey100,
-                  ),
-                  child: firmaLabel != null
-                    ? pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-                        pw.Text('✓', style: pw.TextStyle(fontSize: 14, color: PdfColors.green800, fontWeight: pw.FontWeight.bold)),
-                        pw.SizedBox(height: 2),
-                        pw.Text(firmaLabel, style: const pw.TextStyle(fontSize: 7, color: PdfColors.green900), textAlign: pw.TextAlign.center),
-                      ])
-                    : pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-                        pw.SizedBox(height: 20),
-                        pw.Text(p['name'] ?? '', style: const pw.TextStyle(fontSize: 9), textAlign: pw.TextAlign.center),
-                        pw.Text('Pendiente de firma', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600), textAlign: pw.TextAlign.center),
-                      ]),
+              child: pw.Container(
+                width: double.infinity,
+                padding: const pw.EdgeInsets.all(8),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: firmaLabel != null ? PdfColors.green800 : PdfColors.grey400, width: 1),
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
                 ),
-              ]),
+                child: firmaLabel != null
+                  ? pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+                      pw.Text('✓', style: pw.TextStyle(fontSize: 14, color: PdfColors.green800, fontWeight: pw.FontWeight.bold)),
+                      pw.SizedBox(height: 2),
+                      pw.Text(firmaLabel, style: const pw.TextStyle(fontSize: 8, color: PdfColors.green900), textAlign: pw.TextAlign.center),
+                    ])
+                  : pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+                      pw.Text(p['name'] ?? '', style: const pw.TextStyle(fontSize: 9), textAlign: pw.TextAlign.center),
+                      pw.Text('Pendiente de firma', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600), textAlign: pw.TextAlign.center),
+                    ]),
+              ),
             ),
           );
         }).toList()),
+        pw.SizedBox(height: 10),
+        pw.Text('Fecha de Registro: $fechaStr', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
       ]);
     }
 
-    // ── PÁGINA 1: FRENTE (hoyos 1-9) ────────────────────────
+    // ── PÁGINA ÚNICA: ida + vuelta + totales + firmas ───────
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat.a4.landscape,
-      margin: const pw.EdgeInsets.all(20),
+      margin: const pw.EdgeInsets.all(24),
       build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         buildHeader(),
-        buildColHeader(),
-        buildRatingRow(),
-        pw.Container(decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-          child: pw.Column(children: List.generate(9, (i) => _pdfHoyo(i + 1)))),
-        _pdfTotalesRow(List.generate(9, (i) => i + 1), 'IDA'),
-      ]),
-    ));
-
-    // ── PÁGINA 2: VUELTA (hoyos 10-18) + TOTALES + FIRMAS ──
-    doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.a4.landscape,
-      margin: const pw.EdgeInsets.all(20),
-      build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        buildHeader(),
-        buildColHeader(),
-        buildRatingRow(),
-        pw.Container(decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-          child: pw.Column(children: List.generate(9, (i) => _pdfHoyo(i + 10)))),
-        _pdfTotalesRow(List.generate(9, (i) => i + 10), 'VTA'),
-        buildTotalRow(),
-        pw.SizedBox(height: 4),
-        buildHcpNetoRow(),
+        buildTablaIda(),
+        pw.SizedBox(height: 14),
+        buildTablaVuelta(),
         buildFirmas(),
       ]),
     ));
