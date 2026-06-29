@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'cart_request_service.dart';
 import 'cart_screen.dart';
+import 'main.dart'; // rootNavigatorKey
 
 /// ✨ Insignia flotante (estilo "sirena") que aparece en CUALQUIER pantalla
 /// de la app mientras el socio tenga una solicitud de carrito activa —
@@ -9,6 +10,16 @@ import 'cart_screen.dart';
 /// a nivel de MaterialApp (ver main.dart) para que sea visible sin importar
 /// a qué pantalla navegue el socio, y desaparece sola cuando el mesero
 /// marca la solicitud como atendida.
+///
+/// ⚠️ Mismo patrón que EmergencyStatusBadge/NotificationBellBadge: este
+/// widget vive como HERMANO del Navigator (ver el builder de MaterialApp en
+/// main.dart), no como descendiente — su propio BuildContext no tiene un
+/// Navigator ancestro. Antes este archivo usaba showDialog(context: context)
+/// directo, lo cual dejaba la cortina gris del diálogo "pegada" en pantalla
+/// (sin Navigator que la administre, nunca se podía cerrar bien) — por eso
+/// abrir el carrito desde GPS dejaba esa capa blanca/gris fija hasta que
+/// otra cosa forzaba un rebuild. Ahora usamos el overlay del
+/// rootNavigatorKey, que sí cuelga del Navigator real de la app.
 class CartStatusBadge extends StatefulWidget {
   const CartStatusBadge({super.key});
 
@@ -36,8 +47,10 @@ class _CartStatusBadgeState extends State<CartStatusBadge> {
 
   void _abrirDetalle(BuildContext context, Map<String, dynamic> sol) {
     final mensajeMesero = CartRequestService.instance.mensajeNoLeido.value;
+    final dialogAnchorContext = rootNavigatorKey.currentState?.overlay?.context;
+    if (dialogAnchorContext == null) return;
     showDialog(
-      context: context,
+      context: dialogAnchorContext,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('🛒 Carrito de Alimentos'),
@@ -83,7 +96,7 @@ class _CartStatusBadgeState extends State<CartStatusBadge> {
               final uid = CartRequestService.instance.userId;
               final uname = CartRequestService.instance.userName ?? '';
               if (uid != null) {
-                Navigator.push(context, MaterialPageRoute(
+                rootNavigatorKey.currentState?.push(MaterialPageRoute(
                   builder: (context) => CartScreen(userId: uid, userName: uname),
                 ));
               }
