@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,15 +25,56 @@ class _CaddieScreenState extends State<CaddieScreen> {
   // y mandar foto + texto juntos en un solo mensaje.
   XFile? _imagenPendiente;
 
+  // ✨ INYECTADO: el historial del chat (preguntas + respuestas) se guarda en
+  // el equipo con SharedPreferences, para que NO se pierda al salir y volver
+  // a entrar a esta pantalla. Antes cada entrada arrancaba de cero con solo
+  // el saludo inicial. Se guarda por socio (userId) y se limita a los
+  // últimos 60 mensajes para no crecer sin límite.
+  static const int _maxMensajesGuardados = 60;
+  String get _keyHistorial => 'caddie_historial_${widget.userId ?? "anon"}';
+  bool _historialCargado = false;
+
   @override
   void initState() {
     super.initState();
-    // Mensaje inicial del Caddie
-    _mensajes.add({
-      'isUser': false,
-      'text': '¡Hola! Soy tu Caddie Virtual de El Encanto. ¿Tienes alguna duda con las reglas o necesitas que analice tu posición en el campo?',
-      'image': null
-    });
+    _cargarHistorial();
+  }
+
+  Future<void> _cargarHistorial() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final guardado = prefs.getString(_keyHistorial);
+      if (guardado != null) {
+        final lista = (json.decode(guardado) as List).cast<Map<String, dynamic>>();
+        if (lista.isNotEmpty) {
+          if (mounted) setState(() => _mensajes.addAll(lista));
+          _historialCargado = true;
+          return;
+        }
+      }
+    } catch (_) {}
+    // Sin historial previo (o vacío/corrupto): mostramos el saludo inicial.
+    if (mounted) {
+      setState(() {
+        _mensajes.add({
+          'isUser': false,
+          'text': '¡Hola! Soy tu Caddie Virtual de El Encanto. ¿Tienes alguna duda con las reglas o necesitas que analice tu posición en el campo?',
+          'image': null,
+        });
+      });
+    }
+    _historialCargado = true;
+  }
+
+  Future<void> _guardarHistorial() async {
+    if (!_historialCargado) return; // evita pisar el historial mientras carga
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final aGuardar = _mensajes.length > _maxMensajesGuardados
+          ? _mensajes.sublist(0, _maxMensajesGuardados)
+          : _mensajes;
+      await prefs.setString(_keyHistorial, json.encode(aGuardar));
+    } catch (_) {}
   }
 
   // ✨ AJUSTE: ya no recibe la imagen como parámetro de una sola vez — toma
@@ -53,6 +95,7 @@ class _CaddieScreenState extends State<CaddieScreen> {
       _isTyping = true;
       _imagenPendiente = null;
     });
+    _guardarHistorial();
 
     // 2. Convertimos la imagen a Base64 si el usuario subió una
     if (imagen != null) {
@@ -82,10 +125,12 @@ class _CaddieScreenState extends State<CaddieScreen> {
           'image': null
         });
       });
+      _guardarHistorial();
     } catch (e) {
       setState(() {
         _mensajes.insert(0, {'isUser': false, 'text': 'Error de conexión con el club.', 'image': null});
       });
+      _guardarHistorial();
     } finally {
       setState(() { _isTyping = false; });
     }
@@ -168,13 +213,24 @@ class _CaddieScreenState extends State<CaddieScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (msg['image'] != null)
+                        // ✨ AJUSTE: el path de la foto se guarda en el
+                        // historial persistido, pero el archivo temporal de
+                        // image_picker puede desaparecer (el sistema limpia
+                        // la caché) entre una sesión y otra — chequeamos que
+                        // siga existiendo antes de intentar mostrarlo, para
+                        // no romper el chat con una imagen rota.
+                        if (msg['image'] != null && File(msg['image']).existsSync())
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8.0),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: Image.file(File(msg['image'])),
                             ),
+                          )
+                        else if (msg['image'] != null)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6.0),
+                            child: Text('📷 (foto ya no disponible)', style: TextStyle(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic)),
                           ),
                         if (msg['text'].toString().isNotEmpty)
                           Text(
