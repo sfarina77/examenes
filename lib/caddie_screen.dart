@@ -18,6 +18,11 @@ class _CaddieScreenState extends State<CaddieScreen> {
   final List<Map<String, dynamic>> _mensajes = [];
   bool _isTyping = false;
   final ImagePicker _picker = ImagePicker();
+  // ✨ INYECTADO: la foto ya no se envía sola al elegirla — se queda "en
+  // espera" como preview sobre el cuadro de texto, para que el jugador
+  // pueda escribir su comentario (ej. "¿puedo mover la pelota de aquí?")
+  // y mandar foto + texto juntos en un solo mensaje.
+  XFile? _imagenPendiente;
 
   @override
   void initState() {
@@ -30,8 +35,13 @@ class _CaddieScreenState extends State<CaddieScreen> {
     });
   }
 
-  Future<void> _enviarMensaje({XFile? imagen}) async {
+  // ✨ AJUSTE: ya no recibe la imagen como parámetro de una sola vez — toma
+  // la que esté pendiente en _imagenPendiente (adjuntada con el botón de
+  // cámara) junto con lo que el jugador haya escrito, y manda ambas cosas
+  // juntas al presionar enviar.
+  Future<void> _enviarMensaje() async {
     final texto = _mensajeController.text.trim();
+    final imagen = _imagenPendiente;
     if (texto.isEmpty && imagen == null) return;
 
     _mensajeController.clear();
@@ -41,6 +51,7 @@ class _CaddieScreenState extends State<CaddieScreen> {
     setState(() {
       _mensajes.insert(0, {'isUser': true, 'text': texto, 'image': imagen?.path});
       _isTyping = true;
+      _imagenPendiente = null;
     });
 
     // 2. Convertimos la imagen a Base64 si el usuario subió una
@@ -80,6 +91,9 @@ class _CaddieScreenState extends State<CaddieScreen> {
     }
   }
 
+  // ✨ AJUSTE: ya no envía la foto sola al elegirla — la deja "pendiente"
+  // (preview sobre el cuadro de texto) para que el jugador escriba su
+  // comentario antes de mandarla. Envía con el botón de enviar de siempre.
   void _opcionesImagen() {
     showModalBottomSheet(
       context: context,
@@ -92,7 +106,7 @@ class _CaddieScreenState extends State<CaddieScreen> {
               onTap: () async {
                 Navigator.pop(context);
                 final XFile? foto = await _picker.pickImage(source: ImageSource.camera, imageQuality: 60);
-                if (foto != null) _enviarMensaje(imagen: foto);
+                if (foto != null && mounted) setState(() => _imagenPendiente = foto);
               },
             ),
             ListTile(
@@ -101,7 +115,7 @@ class _CaddieScreenState extends State<CaddieScreen> {
               onTap: () async {
                 Navigator.pop(context);
                 final XFile? foto = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 60);
-                if (foto != null) _enviarMensaje(imagen: foto);
+                if (foto != null && mounted) setState(() => _imagenPendiente = foto);
               },
             ),
           ],
@@ -186,35 +200,67 @@ class _CaddieScreenState extends State<CaddieScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.grey.shade300, blurRadius: 4, offset: const Offset(0, -1))]),
             child: SafeArea(
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.add_a_photo, color: Color(0xFF1B5E20)),
-                    onPressed: _opcionesImagen,
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _mensajeController,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.newline,
-                      keyboardType: TextInputType.multiline,
-                      decoration: InputDecoration(
-                        hintText: 'Describe la situación...',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                        filled: true,
-                        fillColor: Colors.grey.shade100,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  // ✨ INYECTADO: preview de la foto adjuntada — todavía no se
+                  // envió, así el jugador puede agregar su comentario antes
+                  // de presionar enviar, o quitarla con la "x" si se equivocó.
+                  if (_imagenPendiente != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.file(File(_imagenPendiente!.path), width: 56, height: 56, fit: BoxFit.cover),
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Foto adjunta — agrega un comentario (opcional) y envía.',
+                              style: TextStyle(color: Colors.grey, fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                            onPressed: () => setState(() => _imagenPendiente = null),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  CircleAvatar(
-                    backgroundColor: const Color(0xFF1B5E20),
-                    child: IconButton(
-                      icon: const Icon(Icons.send, color: Colors.white, size: 20),
-                      onPressed: () => _enviarMensaje(),
-                    ),
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.add_a_photo, color: Color(0xFF1B5E20)),
+                        onPressed: _opcionesImagen,
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _mensajeController,
+                          minLines: 1,
+                          maxLines: 5,
+                          textInputAction: TextInputAction.newline,
+                          keyboardType: TextInputType.multiline,
+                          decoration: InputDecoration(
+                            hintText: 'Describe la situación...',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                            filled: true,
+                            fillColor: Colors.grey.shade100,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        backgroundColor: const Color(0xFF1B5E20),
+                        child: IconButton(
+                          icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                          onPressed: () => _enviarMensaje(),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
