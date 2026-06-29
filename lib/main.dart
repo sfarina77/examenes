@@ -63,18 +63,21 @@ class ParagonApp extends StatelessWidget {
       title: 'TeeClub',
       debugShowCheckedModeBanner: false,
       navigatorKey: rootNavigatorKey,
-      // ✨ INYECTADO: monta las insignias flotantes (carrito/emergencia/
-      // notificaciones) ENCIMA de cualquier pantalla de la app — antes
-      // global_status_badges.dart existía pero nunca se usaba en ningún
-      // lado, así que la campanita real (con datos del backend) nunca se
-      // veía; lo que se veía era la campanita vieja hardcodeada del
-      // Dashboard con 3 mensajes de ejemplo fijos.
-      builder: (context, child) => Stack(
-        children: [
-          if (child != null) child,
-          const GlobalStatusBadges(),
-        ],
-      ),
+      // ⚠️ FIX (28/jun): antes acá había un `builder: (context, child) =>
+      // Stack(children: [child, GlobalStatusBadges()])` para montar las
+      // insignias flotantes (carrito/emergencia/notificaciones) ENCIMA de
+      // cualquier pantalla. Eso las ponía como HERMANAS de todo el Navigator
+      // (un Stack aparte, fuera de su Overlay real) — y resultó que esa
+      // ubicación es la causa del mapa de GPS "lavado" en blanco: el
+      // GoogleMap es una vista nativa (PlatformView en iOS) y, al pedir el
+      // carrito, el parpadeo continuo de la insignia en ese Stack separado
+      // forzaba recomposiciones que el PlatformView no tolera bien. Antes de
+      // que existiera este builder, global_status_badges.dart nunca se
+      // montaba en ningún lado, por eso el bug no existía todavía. Ahora las
+      // insignias se insertan como OverlayEntry dentro del Overlay propio del
+      // Navigator (ver MainTabsContainer más abajo) — el mismo mecanismo que
+      // ya usan diálogos/snackbars/rutas y que SIEMPRE convivió bien con el
+      // mapa.
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)),
         useMaterial3: true
@@ -159,6 +162,12 @@ class MainTabsContainer extends StatefulWidget {
 class _MainTabsContainerState extends State<MainTabsContainer> {
   int _currentIndex = 0;
 
+  // ⚠️ FIX (28/jun): guarda estática para no insertar GlobalStatusBadges más
+  // de una vez en el Overlay (por ejemplo si el socio cierra sesión y vuelve
+  // a entrar y este widget se vuelve a crear) — el OverlayEntry, una vez
+  // insertado, queda visible en TODA la app hasta que la cerremos.
+  static OverlayEntry? _globalBadgesEntry;
+
   @override
   void initState() {
     super.initState();
@@ -168,6 +177,21 @@ class _MainTabsContainerState extends State<MainTabsContainer> {
     // llamaba en ningún lado de la app, así que nunca se registraba el
     // token de push ni se consultaban notificaciones reales del backend.
     NotificationsService.instance.iniciar(widget.userId);
+
+    // ⚠️ FIX (28/jun): insertamos las insignias flotantes (carrito/
+    // emergencia/notificaciones) como OverlayEntry DENTRO del Overlay propio
+    // del Navigator — no como un Stack aparte a nivel de MaterialApp.builder
+    // (eso es lo que causaba el mapa de GPS "lavado" en blanco al pedir el
+    // carrito, ver comentario en ParagonApp.build()). Este Overlay es el
+    // mismo que usan los diálogos/snackbars/rutas, que nunca tuvieron
+    // problema de convivencia con el GoogleMap.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_globalBadgesEntry != null) return;
+      final overlay = rootNavigatorKey.currentState?.overlay;
+      if (overlay == null) return;
+      _globalBadgesEntry = OverlayEntry(builder: (context) => const GlobalStatusBadges());
+      overlay.insert(_globalBadgesEntry!);
+    });
   }
 
   @override

@@ -11,18 +11,17 @@ import 'notification_bell_badge.dart';
 /// centrado igual; si las dos están activas, aparecen una junto a la otra.
 ///
 /// ⚠️ FIX (28/jun): CartStatusBadge/EmergencyStatusBadge parpadean solas
-/// con un Timer.periodic cada 600ms mientras hay una solicitud activa —
-/// eso significa que, mientras se espera el carrito, esta esquina se
-/// repinta sin parar. Como GlobalStatusBadges vive como hermano del
-/// Navigator dentro del mismo Stack que el contenido de la app (ver
-/// MaterialApp.builder en main.dart), ese repintado repetido podía
-/// arrastrar al GoogleMap de la pantalla de GPS (una vista nativa /
-/// PlatformView en iOS, muy sensible a recompositarse seguido) y dejarlo
-/// "lavado" en blanco — coincide justo con lo reportado: la pantalla se
-/// pone blanca apenas se solicita el carrito y solo vuelve a la normalidad
-/// cuando el mesero lo marca como atendido y la insignia (y su parpadeo)
-/// desaparecen. El RepaintBoundary aísla el repintado de esta esquina para
-/// que no le llegue al mapa.
+/// con un Timer.periodic cada 600ms mientras hay una solicitud activa. La
+/// causa real del mapa de GPS "lavado" en blanco al pedir el carrito no era
+/// el parpadeo en sí, sino DÓNDE vivía este widget: antes se montaba en un
+/// Stack separado a nivel de MaterialApp.builder, como hermano de todo el
+/// Navigator — fuera del Overlay real que usan diálogos/snackbars/rutas.
+/// El GoogleMap (PlatformView nativo en iOS) no tolera bien convivir con
+/// ese Stack aparte. Ahora GlobalStatusBadges se inserta como OverlayEntry
+/// DENTRO del Overlay propio del Navigator (ver MainTabsContainer en
+/// main.dart), el mismo mecanismo que siempre convivió bien con el mapa.
+/// El RepaintBoundary se deja puesto de todos modos, para que el parpadeo
+/// de esta esquina no fuerce repintados innecesarios más allá de sí misma.
 class GlobalStatusBadges extends StatelessWidget {
   const GlobalStatusBadges({super.key});
 
