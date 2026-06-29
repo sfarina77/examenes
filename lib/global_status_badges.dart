@@ -1,27 +1,24 @@
 import 'package:flutter/material.dart';
-import 'cart_status_badge.dart';
-import 'emergency_status_badge.dart';
 import 'notification_bell_badge.dart';
 
-/// ✨ Barra superior que agrupa, en una sola fila centrada, las insignias
-/// flotantes de solicitudes activas (carrito de alimentos y emergencias).
-/// Viven juntas en un solo widget para que SIEMPRE queden centradas como
-/// unidad y nunca se superpongan entre sí ni con el botón de volver: si
-/// solo una está activa, la fila se encoge sola y el ícono restante se ve
-/// centrado igual; si las dos están activas, aparecen una junto a la otra.
+/// ✨ Barra superior que muestra la insignia flotante de notificaciones en
+/// CUALQUIER pantalla de la app (incluida GPS, que no tiene AppBar).
 ///
-/// ⚠️ FIX (28/jun): CartStatusBadge/EmergencyStatusBadge parpadean solas
-/// con un Timer.periodic cada 600ms mientras hay una solicitud activa. La
-/// causa real del mapa de GPS "lavado" en blanco al pedir el carrito no era
-/// el parpadeo en sí, sino DÓNDE vivía este widget: antes se montaba en un
-/// Stack separado a nivel de MaterialApp.builder, como hermano de todo el
-/// Navigator — fuera del Overlay real que usan diálogos/snackbars/rutas.
-/// El GoogleMap (PlatformView nativo en iOS) no tolera bien convivir con
-/// ese Stack aparte. Ahora GlobalStatusBadges se inserta como OverlayEntry
-/// DENTRO del Overlay propio del Navigator (ver MainTabsContainer en
-/// main.dart), el mismo mecanismo que siempre convivió bien con el mapa.
-/// El RepaintBoundary se deja puesto de todos modos, para que el parpadeo
-/// de esta esquina no fuerce repintados innecesarios más allá de sí misma.
+/// ⚠️ FIX (28/jun): después de 5 intentos distintos (anclar diálogos,
+/// bottom sheets, RepaintBoundary, mover de Stack a OverlayEntry, quitar el
+/// parpadeo), el mapa de GPS seguía "lavándose" en blanco al pedir el
+/// carrito. Como NotificationBellBadge (que SIEMPRE convivió bien con el
+/// mapa) es la única de las 3 insignias que nunca causó el problema, se
+/// decidió volver a mostrar SOLO esa acá y sacar CartStatusBadge y
+/// EmergencyStatusBadge de este punto global — ya no se muestran flotando
+/// sobre el mapa ni sobre ninguna otra pantalla. El socio sigue pudiendo
+/// pedir el carrito y ver su estado normalmente dentro de CartScreen/
+/// EmergencyScreen (cart_screen.dart / emergency_screen.dart), solo que ya
+/// no hay un aviso flotante persiguiéndolo de pantalla en pantalla. Si en
+/// el futuro se quiere recuperar ese aviso flotante, hay que investigar por
+/// qué hasta una insignia ESTÁTICA y bien anclada sigue afectando al
+/// GoogleMap (PlatformView) en iOS — no parece ser solo el parpadeo ni la
+/// ubicación en el árbol de widgets.
 class GlobalStatusBadges extends StatelessWidget {
   const GlobalStatusBadges({super.key});
 
@@ -37,10 +34,6 @@ class GlobalStatusBadges extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: const [
-              CartStatusBadge(),
-              SizedBox(width: 14),
-              EmergencyStatusBadge(),
-              SizedBox(width: 14),
               NotificationBellBadge(),
             ],
           ),
