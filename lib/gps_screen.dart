@@ -574,14 +574,29 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     final estado = solicitudActiva?['estado'];
     final tieneSolicitud = estado == 'pendiente' || estado == 'en_camino';
 
-    final opcion = await showDialog<String>(
+    // ✨ FIX (28/jun): esto era un showDialog(...). En esta pantalla el mapa
+    // de Google es una vista nativa (PlatformView); abrir un AlertDialog
+    // encima — y más al encadenar un segundo diálogo justo después
+    // (_mostrarDialogoTipoPedido) — dejaba el mapa "lavado" en blanco/gris
+    // en iOS hasta que algo más forzaba un rebuild completo de la pantalla
+    // (glitch conocido de compositing Flutter + vista nativa al usar
+    // showDialog sobre un GoogleMap). Cambiamos a showModalBottomSheet, que
+    // no pisa el mapa de la misma forma y no dispara el problema — mismo
+    // patrón que ya se usa sin problemas en otras pantallas de la app.
+    final opcion = await showModalBottomSheet<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('🛺 Carrito de Alimentos'),
-        content: Column(
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('🛺 Carrito de Alimentos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.location_on_outlined, color: Color(0xFF1B5E20)),
               title: Text(_carritoSolicitado ? 'Dejar de ubicar en el mapa' : 'Ubicar en el mapa'),
@@ -595,11 +610,10 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
               title: Text(tieneSolicitud ? 'Cancelar solicitud' : 'Solicitar carrito'),
               onTap: () => Navigator.pop(context, tieneSolicitud ? 'cancelar' : 'solicitar'),
             ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('CERRAR', style: TextStyle(color: Colors.grey))),
+            const SizedBox(height: 8),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CERRAR', style: TextStyle(color: Colors.grey))),
-        ],
       ),
     );
 
@@ -629,27 +643,35 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   ];
 
   Future<String?> _mostrarDialogoTipoPedido() {
-    return showDialog<String>(
+    // ✨ FIX (28/jun): mismo cambio que _mostrarOpcionesCarrito — bottom
+    // sheet en vez de AlertDialog, para evitar el glitch de "mapa lavado en
+    // blanco" al abrir un diálogo sobre el GoogleMap en iOS.
+    return showModalBottomSheet<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Solicitar carrito'),
-        content: Column(
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('¿Qué necesitas?', style: TextStyle(color: Colors.grey)),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text('Solicitar carrito', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text('¿Qué necesitas?', style: TextStyle(color: Colors.grey)),
+            ),
             const SizedBox(height: 8),
             ..._mensajesCarritoPredefinidos.map((m) => ListTile(
                   leading: Icon(m['icon'] as IconData, color: const Color(0xFF1B5E20)),
                   title: Text(m['label'] as String),
                   onTap: () => Navigator.pop(context, m['label'] as String),
                 )),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+            const SizedBox(height: 8),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
-        ],
       ),
     );
   }
