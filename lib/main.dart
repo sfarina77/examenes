@@ -1561,13 +1561,32 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     const borderIzq = pw.Border(left: pw.BorderSide(color: PdfColors.grey400, width: 0.5));
     const borderNeto = pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1.2), right: pw.BorderSide(color: PdfColors.black, width: 1.2));
 
+    // ✨ Logo del club en el PDF: package:pdf no puede usar Image.asset
+    // directo (eso es widget de Flutter) — hay que cargar los bytes del
+    // asset con rootBundle y envolverlos en pw.MemoryImage.
+    pw.MemoryImage? logoPdf;
+    try {
+      final logoBytes = await rootBundle.load('assets/images/elencantologo.png');
+      logoPdf = pw.MemoryImage(logoBytes.buffer.asUint8List());
+    } catch (_) {
+      logoPdf = null; // si falla la carga, el encabezado se ve sin logo
+    }
+
     // ── ENCABEZADO ───────────────────────────────────────────
     pw.Widget buildHeader() {
       return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Text('El Encanto Country Club',
-          style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
-        pw.Text('Tarjeta de Score Oficial  ·  MEDAL PLAY  ·  $fechaStr  ·  ${widget.timeString} hrs',
-          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+          if (logoPdf != null) ...[
+            pw.Image(logoPdf, height: 40),
+            pw.SizedBox(width: 12),
+          ],
+          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('El Encanto Country Club',
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
+            pw.Text('Tarjeta de Score Oficial  ·  MEDAL PLAY  ·  $fechaStr  ·  ${widget.timeString} hrs',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          ]),
+        ]),
         pw.SizedBox(height: 10),
       ]);
     }
