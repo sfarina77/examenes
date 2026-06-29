@@ -3,16 +3,21 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'dart:async'; 
+import 'dart:async';
 import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'firebase_options.dart';
+import 'notifications_service.dart';
+import 'global_status_badges.dart';
 import 'tv_kiosk.dart';
-import 'tv_kiosk720.dart'; 
+import 'tv_kiosk720.dart';
 import 'live_leaderboard.dart';
 import 'leaderboard_empresas.dart';
-import 'staff_register.dart'; 
-import 'gps_screen.dart'; 
+import 'staff_register.dart';
+import 'gps_screen.dart';
 import 'login_screen.dart';
 import 'handicap_screen.dart';
 import 'club_screen.dart';
@@ -25,22 +30,53 @@ import 'socio_register_screen.dart';
 import 'socio_invitacion_screen.dart';
 import 'mi_perfil_screen.dart';
 
+// ✨ INYECTADO: clave global del Navigator — la usan los widgets que viven
+// FUERA del árbol normal de pantallas (las insignias flotantes de
+// notificaciones/carrito/emergencia en global_status_badges.dart) para poder
+// abrir diálogos/bottom sheets o navegar, ya que su propio BuildContext no
+// tiene un Navigator ancestro.
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es', null);
-  runApp(const ParagonApp()); 
+  // ✨ INYECTADO: esto faltaba — sin esto, la app NUNCA registraba el token
+  // de push (FCM) ni recibía pushes en background, y NotificationsService
+  // tampoco arrancaba (ver MainTabsContainer más abajo). Va en un try/catch
+  // porque si por algo Firebase no está bien configurado en este equipo, la
+  // app debe seguir funcionando igual (solo sin push).
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  } catch (e) {
+    print('No se pudo inicializar Firebase: $e');
+  }
+  runApp(const ParagonApp());
 }
 
 class ParagonApp extends StatelessWidget {
   const ParagonApp({super.key});
-  
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'TeeClub',
       debugShowCheckedModeBanner: false,
+      navigatorKey: rootNavigatorKey,
+      // ✨ INYECTADO: monta las insignias flotantes (carrito/emergencia/
+      // notificaciones) ENCIMA de cualquier pantalla de la app — antes
+      // global_status_badges.dart existía pero nunca se usaba en ningún
+      // lado, así que la campanita real (con datos del backend) nunca se
+      // veía; lo que se veía era la campanita vieja hardcodeada del
+      // Dashboard con 3 mensajes de ejemplo fijos.
+      builder: (context, child) => Stack(
+        children: [
+          if (child != null) child,
+          const GlobalStatusBadges(),
+        ],
+      ),
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)), 
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)),
         useMaterial3: true
       ),
       initialRoute: '/',
@@ -122,6 +158,18 @@ class MainTabsContainer extends StatefulWidget {
 }
 class _MainTabsContainerState extends State<MainTabsContainer> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // ✨ INYECTADO: este es el único punto al que llegan los 3 caminos de
+    // login (biométrico, contraseña, PIN) — login_screen.dart siempre acaba
+    // navegando aquí. Antes NotificationsService.instance.iniciar() no se
+    // llamaba en ningún lado de la app, así que nunca se registraba el
+    // token de push ni se consultaban notificaciones reales del backend.
+    NotificationsService.instance.iniciar(widget.userId);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -154,13 +202,12 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  List<Map<String, dynamic>> notificaciones = [
-    {'id': 1, 'titulo': '¡Tu TeeTime está confirmado!', 'subtitulo': 'Hoy - 10:30 AM', 'icono': Icons.golf_course, 'color': Colors.green, 'leido': false},
-    {'id': 2, 'titulo': 'Promoción en el Hoyo 9', 'subtitulo': 'Ayer - 2:15 PM', 'icono': Icons.restaurant, 'color': Colors.orange, 'leido': false},
-    {'id': 3, 'titulo': 'Tormenta eléctrica detectada', 'subtitulo': '15 May - 3:00 PM', 'icono': Icons.warning, 'color': Colors.red, 'leido': false},
-  ];
-
-  bool get _hayMensajesNuevos => notificaciones.any((n) => !n['leido']);
+  // ✨ ELIMINADO: la lista de notificaciones de ejemplo (hardcodeada, siempre
+  // las mismas 3) y el bottom sheet local que las mostraba. La campanita
+  // real (con datos del backend y push de verdad) ahora es la insignia
+  // flotante de NotificationBellBadge, montada globalmente desde main.dart
+  // — funciona en todas las pantallas, no solo en el Dashboard, y no se
+  // reinicia cada vez que se cambia de pestaña.
 
   Widget _buildMenuButton(String titulo, IconData icono, Color colorPrimario, VoidCallback onTap) {
     return Card(
@@ -198,73 +245,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _mostrarNotificaciones(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Notificaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
-                      if (_hayMensajesNuevos)
-                        TextButton(
-                          onPressed: () {
-                            setModalState(() { for (var n in notificaciones) { n['leido'] = true; } });
-                            setState(() {}); 
-                          },
-                          child: const Text('Marcar todas leídas', style: TextStyle(fontSize: 12)),
-                        )
-                    ],
-                  ),
-                  const Divider(),
-                  ...notificaciones.map((n) {
-                    bool esNuevo = !n['leido'];
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: esNuevo ? Colors.blue.withValues(alpha: 0.05) : Colors.transparent, 
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListTile(
-                        leading: Icon(n['icono'], color: n['color']),
-                        title: Text(n['titulo'], style: TextStyle(fontWeight: esNuevo ? FontWeight.bold : FontWeight.normal)),
-                        subtitle: Text(n['subtitulo']),
-                        trailing: esNuevo ? const Icon(Icons.circle, color: Colors.blueAccent, size: 12) : null, 
-                        onTap: () {
-                          if (esNuevo) {
-                            setModalState(() { n['leido'] = true; }); 
-                            setState(() {}); 
-                          }
-                        },
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            );
-          }
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TeeClubAppBar(
         titulo: 'Hola, ${widget.userName}',
-        mostrarNotificaciones: true,
-        hayNotificacionesSinLeer: _hayMensajesNuevos, 
-        onNotificationTap: () => _mostrarNotificaciones(context),
         botonesExtra: [
           IconButton(icon: const Icon(Icons.emoji_events, color: Colors.amber), tooltip: 'Leaderboard Diario', onPressed: () => Navigator.pushNamed(context, '/torneo')),
           IconButton(icon: const Icon(Icons.exit_to_app), tooltip: 'Cerrar Sesión', onPressed: () => Navigator.pushReplacementNamed(context, '/'))
