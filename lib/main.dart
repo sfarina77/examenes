@@ -331,7 +331,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName)))),
                         SectionItem(label: 'Asistencia en Cancha', icon: Icons.support_agent, color: Colors.redAccent,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName)))),
-                        const SectionItem(label: 'Reservas', icon: Icons.event_seat, color: Colors.blueGrey),
+                        const SectionItem(label: 'ProShop', icon: Icons.shopping_bag_outlined, color: Colors.blueGrey),
                         SectionItem(label: 'Handicap', icon: Icons.trending_up, color: Colors.blueAccent,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen()))),
                         SectionItem(label: 'Marshall Virtual', icon: Icons.menu_book, color: Colors.teal,
