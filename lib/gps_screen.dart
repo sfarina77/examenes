@@ -1463,38 +1463,47 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           maxChildSize: 0.95,
           expand: false,
           builder: (ctx2, scrollController) {
-            return Container(
-              decoration: const BoxDecoration(
-                color: Color(0xFFF4F1EA),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              ),
-              child: Column(
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(color: Colors.grey.shade400, borderRadius: BorderRadius.circular(2)),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.smart_toy, color: Color(0xFF1B5E20)),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text('Árbitro Virtual', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1B5E20))),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close, color: Colors.grey),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
+            // ✨ FIX: el teclado tapaba el chat (mensajes y cuadro de texto)
+            // porque la hoja deslizable no se achicaba al aparecer el
+            // teclado — el alto de la hoja es un % fijo de la pantalla
+            // completa, sin contar el teclado. Empujamos todo el contenido
+            // hacia arriba con el alto exacto del teclado (viewInsets.bottom)
+            // para que el cuadro de texto quede siempre visible arriba de él.
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx2).viewInsets.bottom),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF4F1EA),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 40, height: 4,
+                      decoration: BoxDecoration(color: Colors.grey.shade400, borderRadius: BorderRadius.circular(2)),
                     ),
-                  ),
-                  Expanded(
-                    child: CaddieChatPanel(userId: widget.currentUserId, scrollController: scrollController),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.smart_toy, color: Color(0xFF1B5E20)),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text('Árbitro Virtual', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1B5E20))),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.grey),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: CaddieChatPanel(userId: widget.currentUserId, scrollController: scrollController),
+                    ),
+                  ],
+                ),
               ),
             );
           },
