@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'cart_request_service.dart';
 import 'cart_screen.dart';
@@ -20,30 +19,26 @@ import 'main.dart'; // rootNavigatorKey
 /// abrir el carrito desde GPS dejaba esa capa blanca/gris fija hasta que
 /// otra cosa forzaba un rebuild. Ahora usamos el overlay del
 /// rootNavigatorKey, que sí cuelga del Navigator real de la app.
-class CartStatusBadge extends StatefulWidget {
+///
+/// ⚠️ FIX (28/jun): ESTA era la causa real del mapa de GPS "lavado" en
+/// blanco — no el lugar donde se monta el widget (ya probamos moverlo de un
+/// Stack en MaterialApp.builder a un OverlayEntry del Navigator y el
+/// problema seguía exactamente igual). Esta insignia tenía un
+/// Timer.periodic cada 600ms que cambiaba de color con setState() MIENTRAS
+/// HUBIERA UNA SOLICITUD ACTIVA, sin parar. En iOS, el GoogleMap es una
+/// vista nativa (PlatformView) embebida en la jerarquía de Flutter:
+/// cualquier widget en pantalla que cambie de apariencia visual de forma
+/// continua obliga al motor a recomponer la vista nativa en cada frame, y
+/// eso es justo lo que hace que se "lave" en blanco tras un rato. Coincide
+/// 100% con lo reportado: pasa solo mientras hay una solicitud activa (que
+/// es cuando este Timer corría) y se quita cuando el mesero la marca como
+/// atendida (que es cuando el Timer deja de tener efecto visible). La
+/// campanita de notificaciones (notification_bell_badge.dart) nunca tuvo
+/// este problema porque nunca parpadeó. Por eso ahora esta insignia es
+/// estática (sin Timer, sin parpadeo) — solo cambia de color según el
+/// estado real de la solicitud.
+class CartStatusBadge extends StatelessWidget {
   const CartStatusBadge({super.key});
-
-  @override
-  State<CartStatusBadge> createState() => _CartStatusBadgeState();
-}
-
-class _CartStatusBadgeState extends State<CartStatusBadge> {
-  Timer? _blinkTimer;
-  bool _verde = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _blinkTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
-      if (mounted) setState(() => _verde = !_verde);
-    });
-  }
-
-  @override
-  void dispose() {
-    _blinkTimer?.cancel();
-    super.dispose();
-  }
 
   void _abrirDetalle(BuildContext context, Map<String, dynamic> sol) {
     final mensajeMesero = CartRequestService.instance.mensajeNoLeido.value;
@@ -116,6 +111,9 @@ class _CartStatusBadgeState extends State<CartStatusBadge> {
       builder: (context, sol, _) {
         if (sol == null) return const SizedBox.shrink();
         final topSafe = MediaQuery.of(context).padding.top;
+        // ⚠️ FIX (28/jun): color FIJO según el estado (ya no parpadea entre
+        // verde/rojo cada 600ms) — ver comentario arriba de la clase.
+        final colorPunto = sol['estado'] == 'en_camino' ? Colors.greenAccent : Colors.amber;
         return Positioned(
           top: topSafe + 6,
           right: 8,
@@ -142,10 +140,10 @@ class _CartStatusBadgeState extends State<CartStatusBadge> {
                           height: 12,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: _verde ? Colors.greenAccent : Colors.redAccent,
+                            color: colorPunto,
                             boxShadow: [
                               BoxShadow(
-                                color: (_verde ? Colors.greenAccent : Colors.redAccent).withValues(alpha: 0.8),
+                                color: colorPunto.withValues(alpha: 0.8),
                                 blurRadius: 8,
                                 spreadRadius: 1,
                               ),

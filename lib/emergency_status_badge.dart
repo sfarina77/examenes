@@ -1,45 +1,23 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'emergency_request_service.dart';
 import 'emergency_screen.dart';
 import 'main.dart'; // rootNavigatorKey
 
 /// ✨ Insignia flotante de la solicitud de emergencia/asistencia, hermana de
-/// CartStatusBadge (ver cart_status_badge.dart) — mismo patrón: blinking
-/// timer propio, diálogo abierto vía rootNavigatorKey (porque este widget
-/// vive fuera del árbol del Navigator), y un ícono que cambia de color
-/// según el estado. Se combina con el del carrito en GlobalStatusBadges.
-class EmergencyStatusBadge extends StatefulWidget {
+/// CartStatusBadge (ver cart_status_badge.dart) — mismo patrón: diálogo
+/// abierto vía rootNavigatorKey (porque este widget vive fuera del árbol
+/// del Navigator), y un ícono que cambia de color según el estado. Se
+/// combina con el del carrito en GlobalStatusBadges.
+///
+/// ⚠️ FIX (28/jun): esta insignia (igual que CartStatusBadge) tenía un
+/// Timer.periodic cada 600ms que parpadeaba entre dos colores mientras
+/// había una solicitud activa. Ese parpadeo continuo era la causa real del
+/// mapa de GPS "lavado" en blanco al pedir el carrito/emergencia (el
+/// GoogleMap es una vista nativa en iOS, sensible a recomponerse cuando
+/// algo en pantalla cambia de apariencia sin parar). Se quitó el Timer —
+/// ahora el color es fijo según el estado, sin parpadeo.
+class EmergencyStatusBadge extends StatelessWidget {
   const EmergencyStatusBadge({super.key});
-
-  @override
-  State<EmergencyStatusBadge> createState() => _EmergencyStatusBadgeState();
-}
-
-const Map<String, String> _kTipoLabelBadge = {
-  'llanta_pinchada': 'Caucho Pinchado',
-  'sin_bateria': 'Sin Batería',
-  'lesionado': 'Lesionado',
-  'objeto_perdido': 'Perdí un objeto',
-};
-
-class _EmergencyStatusBadgeState extends State<EmergencyStatusBadge> {
-  Timer? _blinkTimer;
-  bool _verde = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _blinkTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
-      if (mounted) setState(() => _verde = !_verde);
-    });
-  }
-
-  @override
-  void dispose() {
-    _blinkTimer?.cancel();
-    super.dispose();
-  }
 
   void _abrirDetalle(Map<String, dynamic> sol) {
     final mensajeProshop = EmergencyRequestService.instance.mensajeNoLeido.value;
@@ -123,19 +101,13 @@ class _EmergencyStatusBadgeState extends State<EmergencyStatusBadge> {
         final estado = sol['estado'];
         final enCamino = estado == 'en_camino';
         final cerrado = estado == 'atendido' || estado == 'cancelado';
-        // Ámbar parpadeando = pendiente; verde = en camino; gris = el caso
-        // ya se cerró (atendido o cancelado, durante la ventana de gracia).
-        final colorA = enCamino
+        // ⚠️ FIX (28/jun): color FIJO según el estado (ya no parpadea) — ver
+        // comentario arriba de la clase.
+        final colorActual = enCamino
             ? Colors.greenAccent
             : cerrado
                 ? Colors.grey.shade400
                 : Colors.amber;
-        final colorB = enCamino
-            ? const Color(0xFF1B5E20)
-            : cerrado
-                ? Colors.grey.shade700
-                : Colors.redAccent;
-        final colorActual = _verde ? colorA : colorB;
         return Material(
           color: Colors.transparent,
           child: InkWell(
@@ -159,3 +131,10 @@ class _EmergencyStatusBadgeState extends State<EmergencyStatusBadge> {
     );
   }
 }
+
+const Map<String, String> _kTipoLabelBadge = {
+  'llanta_pinchada': 'Caucho Pinchado',
+  'sin_bateria': 'Sin Batería',
+  'lesionado': 'Lesionado',
+  'objeto_perdido': 'Perdí un objeto',
+};
