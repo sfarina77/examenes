@@ -128,28 +128,48 @@ class ParagonApp extends StatelessWidget {
 class TeeClubAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String titulo;
   final bool mostrarNotificaciones;
-  final bool hayNotificacionesSinLeer; 
+  final bool hayNotificacionesSinLeer;
   final VoidCallback? onNotificationTap;
   final List<Widget>? botonesExtra;
+  // ✨ Logo del club integrado al AppBar (en vez de un banner aparte arriba
+  // del contenido) — chico, redondo, junto al título. Solo se activa donde
+  // tiene sentido (home), las demás pantallas siguen sin logo.
+  final bool mostrarLogoClub;
 
   const TeeClubAppBar({
     super.key,
     required this.titulo,
     this.mostrarNotificaciones = false,
-    this.hayNotificacionesSinLeer = false, 
+    this.hayNotificacionesSinLeer = false,
     this.onNotificationTap,
     this.botonesExtra,
+    this.mostrarLogoClub = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return AppBar(
-      backgroundColor: const Color(0xFF1B5E20), 
+      backgroundColor: const Color(0xFF1B5E20),
       foregroundColor: Colors.white,
       elevation: 0,
-      title: Text(
-        titulo,
-        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+      title: Row(
+        children: [
+          if (mostrarLogoClub) ...[
+            Image.asset(
+              'assets/images/elencantologo.png',
+              height: 32,
+              errorBuilder: (c, e, s) => const SizedBox(height: 32),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(
+              titulo,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+          ),
+        ],
       ),
       actions: [
         ...?botonesExtra,
@@ -243,6 +263,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // — funciona en todas las pantallas, no solo en el Dashboard, y no se
   // reinicia cada vez que se cambia de pestaña.
 
+  // ✨ En el saludo del home mostramos solo el primer nombre (sin apellido)
+  // para que quepa cómodo junto al logo en el AppBar.
+  String get _primerNombre => widget.userName.trim().split(RegExp(r'\s+')).first;
+
   Widget _buildMenuButton(String titulo, IconData icono, Color colorPrimario, VoidCallback onTap) {
     return Card(
       elevation: 4,
@@ -285,7 +309,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TeeClubAppBar(
-        titulo: 'Hola, ${widget.userName}',
+        titulo: 'Hola, $_primerNombre',
+        mostrarLogoClub: true,
         botonesExtra: [
           IconButton(icon: const Icon(Icons.emoji_events, color: Colors.amber), tooltip: 'Leaderboard Diario', onPressed: () => Navigator.pushNamed(context, '/torneo')),
           IconButton(icon: const Icon(Icons.exit_to_app), tooltip: 'Cerrar Sesión', onPressed: () => Navigator.pushReplacementNamed(context, '/'))
@@ -293,19 +318,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       backgroundColor: const Color(0xFFF4F1EA),
       body: SafeArea(
-        child: Column(
+        child: GridView.count(
+          crossAxisCount: 2,
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          padding: const EdgeInsets.all(16),
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 20, bottom: 5),
-              child: Image.asset('assets/images/elencantologo.png', height: 60, errorBuilder: (c, e, s) => const SizedBox(height: 60)),
-            ),
-            Expanded(
-              child: GridView.count(
-                crossAxisCount: 2,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                padding: const EdgeInsets.all(16),
-                children: [
                   // ✨ Home v2: categorías en vez de 9 botones sueltos. Cada
                   // tarjeta abre un SectionGridScreen con sus items; lo que
                   // ya existe navega a su pantalla real, lo que todavía no
@@ -403,9 +421,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
                   }),
                 ],
-              ),
-            ),
-          ],
         ),
       ),
     );
