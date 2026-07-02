@@ -62,44 +62,45 @@
             <div class="info-status">🔒 Modo Quiosco Activo (ChromeOS)</div>
             <div class="divider"></div>
             
-            <div class="calc-title">CALCULADORA CIENTÍFICA</div>
-            <input type="text" class="calc-display" id="display" readonly value="">
-            
-            <div class="calc-grid">
-                <button class="op" onclick="press('Math.sin(')">sin</button>
-                <button class="op" onclick="press('Math.cos(')">cos</button>
-                <button class="op" onclick="press('Math.tan(')">tan</button>
-                <button class="op" onclick="press('Math.sqrt(')">√</button>
-                <button class="op" onclick="press('**')">^</button>
-                <button class="op" onclick="press('Math.log10(')">log</button>
-                <button class="op" onclick="press('Math.log(')">ln</button>
-                <button class="op" onclick="press('(')">(</button>
-                <button class="op" onclick="press(')')">)</button>
-                <button class="op" onclick="press('/')">/</button>
-                <button onclick="press('7')">7</button>
-                <button onclick="press('8')">8</button>
-                <button onclick="press('9')">9</button>
-                <button class="op" onclick="clearCalc()">C</button>
-                <button class="op" onclick="backspace()">DEL</button>
-                <button onclick="press('4')">4</button>
-                <button onclick="press('5')">5</button>
-                <button onclick="press('6')">6</button>
-                <button class="op" onclick="press('*')">*</button>
-                <button class="eq" onclick="calculate()">=</button>
-                <button onclick="press('1')">1</button>
-                <button onclick="press('2')">2</button>
-                <button onclick="press('3')">3</button>
-                <button class="op" onclick="press('-')">-</button>
-                <button onclick="press('0')">0</button>
-                <button onclick="press('.')">.</button>
-                <button onclick="press('Math.PI')">π</button>
-                <button class="op" onclick="press('+')">+</button>
+            <div id="calculadoraBloque" style="display: none;">
+                <div class="calc-title">CALCULADORA CIENTÍFICA</div>
+                <input type="text" class="calc-display" id="display" readonly value="">
+                
+                <div class="calc-grid">
+                    <button class="op" onclick="press('Math.sin(')">sin</button>
+                    <button class="op" onclick="press('Math.cos(')">cos</button>
+                    <button class="op" onclick="press('Math.tan(')">tan</button>
+                    <button class="op" onclick="press('Math.sqrt(')">√</button>
+                    <button class="op" onclick="press('**')">^</button>
+                    <button class="op" onclick="press('Math.log10(')">log</button>
+                    <button class="op" onclick="press('Math.log(')">ln</button>
+                    <button class="op" onclick="press('(')">(</button>
+                    <button class="op" onclick="press(')')">)</button>
+                    <button class="op" onclick="press('/')">/</button>
+                    <button onclick="press('7')">7</button>
+                    <button onclick="press('8')">8</button>
+                    <button onclick="press('9')">9</button>
+                    <button class="op" onclick="clearCalc()">C</button>
+                    <button class="op" onclick="backspace()">DEL</button>
+                    <button onclick="press('4')">4</button>
+                    <button onclick="press('5')">5</button>
+                    <button onclick="press('6')">6</button>
+                    <button class="op" onclick="press('*')">*</button>
+                    <button class="eq" onclick="calculate()">=</button>
+                    <button onclick="press('1')">1</button>
+                    <button onclick="press('2')">2</button>
+                    <button onclick="press('3')">3</button>
+                    <button class="op" onclick="press('-')">-</button>
+                    <button onclick="press('0')">0</button>
+                    <button onclick="press('.')">.</button>
+                    <button onclick="press('Math.PI')">π</button>
+                    <button class="op" onclick="press('+')">+</button>
+                </div>
             </div>
         </div>
     </div>
 
     <script>
-        // LÓGICA DE VALIDACIÓN CON TU JSON EN GITHUB
         const JSON_URL = "https://raw.githubusercontent.com/sfarina77/examenes/main/examenes.json";
 
         function validarExamen() {
@@ -121,6 +122,14 @@
                         // Configurar entorno e iframe
                         document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
                         document.getElementById('examIframe').src = datosExamen.url;
+                        
+                        // Lógica condicional de la calculadora
+                        const bloqueCalculadora = document.getElementById('calculadoraBloque');
+                        if (datosExamen.permitir_calculadora === true) {
+                            bloqueCalculadora.style.display = 'block';
+                        } else {
+                            bloqueCalculadora.style.display = 'none';
+                        }
                         
                         // Mutar de pantalla
                         document.getElementById('loginView').style.display = 'none';
