@@ -13,6 +13,7 @@ import 'dart:io' show Platform;
 import 'package:shared_preferences/shared_preferences.dart'; // ✨ INYECTADO: persistir cronómetros entre sesiones
 import 'package:battery_plus/battery_plus.dart'; // ✨ INYECTADO: modo ahorro automático según batería real del equipo
 import 'live_activity_service.dart'; // ✨ INYECTADO: Live Activity (Dynamic Island / pantalla de bloqueo)
+import 'watch_connectivity_service.dart'; // ✨ INYECTADO: companion app de Apple Watch (distancia + anotar golpes)
 import 'cart_request_service.dart'; // ✨ INYECTADO: reutiliza el mismo servicio de "Solicitar carrito" que cart_screen.dart
 import 'caddie_chat_panel.dart'; // ✨ INYECTADO: Árbitro Virtual en hoja deslizable, sin salir del GPS
 
@@ -210,6 +211,10 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // guardado (o el par si no tiene).
   int? _miGolpesPendiente;
 
+  // ✨ INYECTADO: acciones que llegan del Apple Watch (sumar/restar/guardar),
+  // ver watch_connectivity_service.dart.
+  StreamSubscription<String>? _watchAccionesSubscription;
+
   @override
   void initState() {
     super.initState();
@@ -219,6 +224,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     if (widget.teeTimeId != null) {
       _pollScores = Timer.periodic(const Duration(seconds: 15), (_) => _refrescarScoresDesdeServidor());
     }
+    _watchAccionesSubscription = WatchConnectivityService.instance.acciones.listen(_manejarAccionWatch);
 
     // ✨ FIX (#31): antes acá se asignaba DateTime.now() directo a los dos
     // cronómetros, sin guardar nada — por eso se "reiniciaban" si el jugador
@@ -411,7 +417,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   // ✨ INYECTADO: empuja el estado actual (hoyo, par, distancia al green,
   // total de golpes y vs. par) a la Live Activity. `iniciar: true` solo la
   // primera vez (crea la actividad); el resto de las veces la actualiza.
-  void _actualizarLiveActivity({bool iniciar = false}) {
+  void _actualizarLiveActivity({bool iniciar = false, bool forzarWatch = false}) {
     final t = _miTotal();
     final hoyo = _currentHoleNumber;
     final par = _parHoyoActual();
@@ -427,6 +433,62 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       LiveActivityService.instance.iniciar(hoyo: hoyo, par: par, distancia: distancia, total: total, vsPar: vsPar);
     } else {
       LiveActivityService.instance.actualizar(hoyo: hoyo, par: par, distancia: distancia, total: total, vsPar: vsPar);
+    }
+    // ✨ INYECTADO: mismo estado, también al Apple Watch (ver
+    // watch_connectivity_service.dart) — incluye misGolpes, que la Live
+    // Activity no necesita pero el reloj sí (para mostrar/editar el golpe
+    // del hoyo actual).
+    WatchConnectivityService.instance.actualizar(
+      hoyo: hoyo,
+      par: par,
+      distancia: distancia,
+      total: total,
+      vsPar: vsPar,
+      misGolpes: _misGolpesActualesParaWatch(),
+      forzar: iniciar || forzarWatch,
+    );
+  }
+
+  // ✨ INYECTADO: golpes propios del hoyo actual, para mandar al Watch. Mismo
+  // criterio que _miGolpesActuales(), pero sin depender de tener ya
+  // calculados holeScore/par a mano (se usa desde varios puntos).
+  int _misGolpesActualesParaWatch() {
+    final yo = _miJugador();
+    if (yo == null) return 0;
+    final holeScore = _holeScoreDataPara(yo);
+    final par = (holeScore['par'] as num?)?.toInt() ?? 4;
+    return _miGolpesActuales(holeScore, par);
+  }
+
+  // ✨ INYECTADO: acciones que llegan del Apple Watch. Reusan EXACTAMENTE la
+  // misma lógica que los botones +/- y la flecha "guardar y siguiente hoyo"
+  // de _cajitaAnotacionIndividual(), para no duplicar reglas de negocio.
+  void _manejarAccionWatch(String accion) {
+    if (!mounted || widget.tarjetaYaFirmada) return;
+    final yo = _miJugador();
+    if (yo == null) return;
+    final holeScore = _holeScoreDataPara(yo);
+    final par = (holeScore['par'] as num?)?.toInt() ?? 4;
+    final golpes = _miGolpesActuales(holeScore, par);
+    switch (accion) {
+      case 'restar':
+        if (golpes > 1) {
+          setState(() => _miGolpesPendiente = golpes - 1);
+          _actualizarLiveActivity(forzarWatch: true);
+        }
+        break;
+      case 'sumar':
+        if (golpes < 15) {
+          setState(() => _miGolpesPendiente = golpes + 1);
+          _actualizarLiveActivity(forzarWatch: true);
+        }
+        break;
+      case 'guardar':
+        widget.onGuardarGolpe?.call(yo, holeScore, golpes);
+        setState(() => _miGolpesPendiente = null);
+        _actualizarLiveActivity(forzarWatch: true);
+        _cambiarHoyo(1, autoAvance: true);
+        break;
     }
   }
 
@@ -465,9 +527,12 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _pollClima?.cancel();
     _blinkTimer?.cancel();
     _pollAnclaPrecision?.cancel();
+    _watchAccionesSubscription?.cancel();
     // ✨ INYECTADO: al salir del GPS (volver a la tarjeta) se termina la
     // Live Activity — ya no tiene sentido seguir mostrando hoyo/distancia.
     LiveActivityService.instance.terminar();
+    // ✨ INYECTADO: mismo aviso al Apple Watch.
+    WatchConnectivityService.instance.terminar();
     super.dispose();
   }
 
