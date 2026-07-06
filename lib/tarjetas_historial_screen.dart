@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'main.dart'; // TeeClubAppBar, ScorecardScreen
 
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
@@ -236,6 +237,24 @@ class _TarjetaTile extends StatelessWidget {
   final VoidCallback onTap;
   const _TarjetaTile({required this.tarjeta, required this.onTap});
 
+  Future<void> _descargarPdf(BuildContext context) async {
+    final url = tarjeta['scorecard_pdf_url']?.toString();
+    if (url == null || url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Esta tarjeta es de antes de que guardáramos el PDF — no está disponible para descargar.')),
+      );
+      return;
+    }
+    final uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo abrir el PDF.'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final fecha = _formatFechaLarga(tarjeta['slots_date']);
@@ -244,6 +263,7 @@ class _TarjetaTile extends StatelessWidget {
     final net = tarjeta['total_net'];
     final pts = tarjeta['total_stableford'];
     final curso = tarjeta['course_name'] ?? 'El Encanto';
+    final tienePdf = (tarjeta['scorecard_pdf_url']?.toString() ?? '').isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -257,7 +277,17 @@ class _TarjetaTile extends StatelessWidget {
         leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0E5), child: Icon(Icons.history_edu, color: Color(0xFF1B5E20))),
         title: Text('$fecha · $hora hrs', style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text('$curso  ·  Gross $gross  ·  Neto $net  ·  $pts pts'),
-        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(Icons.download_rounded, color: tienePdf ? const Color(0xFF1B5E20) : Colors.grey.shade400),
+              tooltip: 'Descargar PDF',
+              onPressed: () => _descargarPdf(context),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.grey),
+          ],
+        ),
         onTap: onTap,
       ),
     );

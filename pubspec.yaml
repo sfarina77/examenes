@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.1+7
+version: 1.0.1+8
 
 environment:
   sdk: ^3.12.0
@@ -65,6 +65,10 @@ dependencies:
   # exigencia de precisión GPS cuando queda poca carga (equipos más viejos
   # o con batería desgastada, ej. un iPhone 13 con varios años de uso).
   battery_plus: ^6.2.1
+  # ✨ INYECTADO: mostrar versión/build activos en Mi Perfil, para poder
+  # confirmar a simple vista qué build está instalado (ver ESTADO_DEL_PROYECTO.md
+  # / plan de pruebas — parte del esfuerzo de "orden y versión visible").
+  package_info_plus: ^8.1.0
 
 dev_dependencies:
   flutter_test:

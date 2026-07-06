@@ -60,21 +60,6 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
     }
   }
 
-  // Calcula el Course Handicap para El Encanto (Blancas)
-  int _calcularCourseHandicap(dynamic hcpIndex) {
-    if (hcpIndex == null) return 0;
-    final hi = (hcpIndex as num).toDouble();
-    return (hi * (126 / 113) + (67.8 - 72)).round();
-  }
-
-  // Formato estilo PGA: score relativo al par de los hoyos jugados.
-  // 0 -> "E" (even), positivo -> "+n", negativo -> "-n" (el signo ya viene
-  // incluido en el número negativo, solo agregamos el "+" si es positivo).
-  String _formatoPar(int toPar) {
-    if (toPar == 0) return 'E';
-    return toPar > 0 ? '+$toPar' : '$toPar';
-  }
-
   Color _colorPosicion(int pos) {
     if (pos == 1) return const Color(0xFFFFD700); // Oro
     if (pos == 2) return const Color(0xFFC0C0C0); // Plata
@@ -94,17 +79,6 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
       child: Center(
         child: Text('$pos', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
       ),
-    );
-  }
-
-  Widget _buildStatBox(String label, String value, Color valueColor) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: valueColor)),
-        const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 9, color: Colors.grey, letterSpacing: 0.5)),
-      ],
     );
   }
 
@@ -166,22 +140,6 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
 
             const SizedBox(height: 8),
 
-            // ── ENCABEZADO DE COLUMNAS ────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  const SizedBox(width: 44), // espacio posición
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('JUGADOR', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1))),
-                  SizedBox(width: 48, child: Center(child: const Text('HCP', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)))),
-                  SizedBox(width: 48, child: Center(child: const Text('GRS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)))),
-                  SizedBox(width: 48, child: Center(child: const Text('NETO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)))),
-                  SizedBox(width: 44, child: Center(child: const Text('PTS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)))),
-                ],
-              ),
-            ),
-
             // ── LISTA ─────────────────────────────────────────────
             Expanded(
               child: isLoading && leaderboardData.isEmpty
@@ -206,27 +164,23 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                           itemCount: leaderboardData.length,
                           itemBuilder: (context, index) {
                             final p = leaderboardData[index];
-                            final int pos = index + 1;
-                            final int courseHcp = (p['course_handicap'] as num?)?.toInt()
-                                ?? _calcularCourseHandicap(p['handicap_index']);
+                            final int pos      = index + 1;
                             final int gross    = (p['total_gross'] as num?)?.toInt() ?? 0;
-                            final int neto     = (p['total_net'] as num?)?.toInt() ?? (gross - courseHcp);
-                            final int grossToPar = (p['gross_to_par'] as num?)?.toInt() ?? 0;
-                            final int pts      = (p['total_stableford'] as num?)?.toInt() ?? 0;
                             final int hoyos    = (p['holes_played'] as num?)?.toInt() ?? 0;
                             final int hoyoActual = (p['current_hole'] as num?)?.toInt() ?? 1;
-                            final int startTee   = (p['starting_tee'] as num?)?.toInt() ?? 1;
                             final bool terminado = hoyos >= 18;
 
-                            // Etiqueta de progreso
-                            String progreso;
-                            if (terminado) {
-                              progreso = 'Finalizado';
-                            } else if (hoyos == 0) {
-                              progreso = 'Sale del T$startTee';
-                            } else {
-                              progreso = 'En hoyo $hoyoActual  ($hoyos/18)';
-                            }
+                            final String hoyoLabel = terminado
+                                ? 'Finalizado'
+                                : hoyos == 0
+                                    ? 'Por salir'
+                                    : 'Hoyo $hoyoActual';
+
+                            final Color hoyoColor = terminado
+                                ? const Color(0xFF1B5E20)
+                                : hoyos == 0
+                                    ? Colors.grey
+                                    : Colors.orange;
 
                             return Container(
                               margin: const EdgeInsets.only(bottom: 8),
@@ -241,97 +195,62 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                                 ],
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                                 child: Row(
                                   children: [
                                     // Posición
                                     _buildBadgePosicion(pos),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 10),
 
-                                    // ✨ INYECTADO: foto pequeña del socio (carnet), a la
-                                    // izquierda del nombre. Si no tiene foto o falla la
-                                    // carga, cae a un ícono de persona.
+                                    // Foto
                                     CircleAvatar(
-                                      radius: 16,
+                                      radius: 20,
                                       backgroundColor: Colors.grey.shade200,
                                       backgroundImage: (p['photo_url'] != null && (p['photo_url'] as String).isNotEmpty)
                                           ? NetworkImage(p['photo_url'])
                                           : null,
                                       child: (p['photo_url'] == null || (p['photo_url'] as String).isEmpty)
-                                          ? const Icon(Icons.person, size: 16, color: Colors.grey)
+                                          ? const Icon(Icons.person, size: 20, color: Colors.grey)
                                           : null,
                                     ),
-                                    const SizedBox(width: 10),
+                                    const SizedBox(width: 12),
 
-                                    // Nombre y progreso
+                                    // Nombre + hoyo
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             p['name'] ?? 'Jugador',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                                             overflow: TextOverflow.ellipsis,
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 3),
                                           Row(
                                             children: [
                                               Icon(
-                                                terminado
-                                                    ? Icons.check_circle
-                                                    : hoyos == 0
-                                                        ? Icons.flag_outlined
-                                                        : Icons.golf_course,
-                                                size: 12,
-                                                color: terminado
-                                                    ? const Color(0xFF1B5E20)
-                                                    : hoyos == 0
-                                                        ? Colors.grey
-                                                        : Colors.orange,
+                                                terminado ? Icons.check_circle : Icons.golf_course,
+                                                size: 13, color: hoyoColor,
                                               ),
                                               const SizedBox(width: 4),
-                                              Text(
-                                                progreso,
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: terminado
-                                                        ? const Color(0xFF1B5E20)
-                                                        : hoyos == 0
-                                                            ? Colors.grey
-                                                            : Colors.orange,
-                                                    fontWeight: FontWeight.w500),
-                                              ),
+                                              Text(hoyoLabel,
+                                                  style: TextStyle(fontSize: 12, color: hoyoColor, fontWeight: FontWeight.w500)),
                                             ],
                                           ),
                                         ],
                                       ),
                                     ),
 
-                                    // HCP cancha
-                                    SizedBox(width: 44, child: Center(child: _buildStatBox('HCP', '$courseHcp', Colors.blueGrey))),
-
-                                    // Gross — estilo PGA: relativo al par de los hoyos jugados
-                                    SizedBox(width: 44, child: Center(child: _buildStatBox('GROSS', hoyos > 0 ? _formatoPar(grossToPar) : '-', Colors.black87))),
-
-                                    // Neto
-                                    SizedBox(width: 44, child: Center(child: _buildStatBox('NETO', gross > 0 ? '$neto' : '-', Colors.blue.shade700))),
-
-                                    // Puntos Stableford (destacado)
-                                    SizedBox(
-                                      width: 44,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF1B5E20).withValues(alpha: 0.08),
-                                          borderRadius: BorderRadius.circular(8),
+                                    // Gross total — número de golpes
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          gross > 0 ? '$gross' : '-',
+                                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.black87, height: 1.0),
                                         ),
-                                        child: Column(
-                                          children: [
-                                            Text('$pts', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
-                                            const Text('PTS', style: TextStyle(fontSize: 9, color: Colors.grey, letterSpacing: 0.5)),
-                                          ],
-                                        ),
-                                      ),
+                                        const Text('GROSS', style: TextStyle(fontSize: 9, color: Colors.grey, letterSpacing: 0.8)),
+                                      ],
                                     ),
                                   ],
                                 ),

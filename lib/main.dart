@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -1379,23 +1380,32 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   final Map<int, dynamic> _topografiaCancha = {};
   bool _teeConfirmacionMostrada = false; // para no mostrar el diálogo más de una vez
 
+  // ✨ Estado de rechazo de la tarjeta (ver POST /scores/rechazar) — si no es
+  // null, alguien del grupo marcó un error y el Proshop debe corregir antes
+  // de que se pueda volver a firmar.
+  String? _rechazadaAt;
+  String? _rechazoMotivo;
+
   // ✨ LA COLA DE GOLPES PENDIENTES DE ENVÍO
   final List<Map<String, dynamic>> _golpesPendientes = [];
 
   @override
-  void initState() { 
-    super.initState(); 
-    _weatherFuture = WeatherService().getGolfWeather(); 
-    _fetchScorecard(); 
-    _fetchTopografia(); 
+  void initState() {
+    super.initState();
+    _weatherFuture = WeatherService().getGolfWeather();
+    _fetchScorecard();
+    _fetchTopografia();
     // Actualizamos la tabla de los demás cada 15 segs
-    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (timer) { _fetchScorecard(isSilent: true); }); 
+    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (timer) { _fetchScorecard(isSilent: true); });
+    // Mantener la pantalla encendida durante la ronda (no aplica en solo lectura)
+    if (!widget.soloLectura) WakelockPlus.enable();
   }
-  
+
   @override
-  void dispose() { 
-    _refreshTimer?.cancel(); 
-    super.dispose(); 
+  void dispose() {
+    _refreshTimer?.cancel();
+    if (!widget.soloLectura) WakelockPlus.disable();
+    super.dispose();
   }
 
   Future<void> _fetchTopografia() async {
@@ -1427,6 +1437,8 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
           setState(() {
             courseName = data['course_name'];
             playersData = data['data'];
+            _rechazadaAt = data['rechazada_at']?.toString();
+            _rechazoMotivo = data['rechazo_motivo']?.toString();
             isLoading = false;
             // Restaurar tees: confirmed_tee (backend) tiene prioridad
             for (final p in playersData) {
@@ -1443,7 +1455,8 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
               }
             }
           });
-          // Mostrar diálogo de confirmación si el usuario actual no ha confirmado su tee
+          // Auto-confirmar el tee que el jugador ya eligió en la pantalla anterior
+          // (Mis Reservas), sin volver a preguntarlo dentro de la tarjeta.
           if (!isSilent && !_teeConfirmacionMostrada) {
             _teeConfirmacionMostrada = true;
             final currentPlayer = playersData.cast<dynamic>().firstWhere(
@@ -1451,8 +1464,16 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
               orElse: () => null,
             );
             if (currentPlayer != null && currentPlayer['confirmed_tee'] == null) {
+              final uid = (currentPlayer['user_id'] as num?)?.toInt() ?? 0;
+              final teeAuto = widget.teeSeleccionado;
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _mostrarDialogoConfirmarTee(currentPlayer);
+                if (!mounted) return;
+                setState(() {
+                  _teePorJugador[uid] = teeAuto;
+                  _globalTeesPartida['${widget.teeTimeId}_$uid'] = teeAuto;
+                  _teesConfirmados.add(uid);
+                });
+                _confirmarTeeEnBackend(uid, teeAuto);
               });
             }
           }
@@ -1903,9 +1924,15 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         }
         // Refrescar para obtener el signed_at actualizado
         await _fetchScorecard(isSilent: true);
-        // Generar y compartir PDF con todas las firmas hasta ahora
+        // Generar el PDF con todas las firmas hasta ahora
         final pdfDoc = await _generarPDFScorecard();
         final pdfBytes = await pdfDoc.save();
+        // ✨ Subir el PDF al backend: antes solo se compartía por el share
+        // sheet del teléfono y se perdía si no lo enviabas a mano — ahora
+        // queda guardado (se puede descargar después desde Tarjetas) y, si
+        // ya firmaron todos, el backend manda el correo final con el PDF
+        // real adjunto.
+        _subirPdfTarjeta(pdfBytes);
         await Printing.sharePdf(bytes: pdfBytes, filename: 'Scorecard_ElEncanto_${widget.teeTimeId}.pdf');
       } else {
         if (mounted) {
@@ -1920,6 +1947,91 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
       }
     }
+  }
+
+  // ✨ Sube el PDF ya generado al backend (silencioso, no bloquea la UI si
+  // falla — el share sheet nativo sigue funcionando igual como respaldo).
+  Future<void> _subirPdfTarjeta(List<int> pdfBytes) async {
+    try {
+      final base64Pdf = 'data:application/pdf;base64,${base64Encode(pdfBytes)}';
+      await http.post(
+        Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/tee-times/${widget.teeTimeId}/scorecard-pdf/subir'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'pdf_base64': base64Pdf, 'user_id': widget.currentUserId}),
+      ).timeout(const Duration(seconds: 20));
+    } catch (e) {
+      print('Error subiendo PDF de tarjeta: $e');
+    }
+  }
+
+  // ✨ Reportar un error ANTES de firmar (ver POST /scores/rechazar). Borra
+  // las firmas existentes y avisa al Proshop + al grupo; nadie puede firmar
+  // hasta que el Proshop corrija.
+  Future<void> _rechazarTarjeta(String motivo) async {
+    try {
+      final response = await http.post(
+        Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/rechazar'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'tee_time_id': widget.teeTimeId, 'user_id': widget.currentUserId, 'motivo': motivo}),
+      );
+      final data = json.decode(response.body);
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('⚠️ Tarjeta marcada como rechazada. Se avisó al Proshop.'), backgroundColor: Colors.orange),
+          );
+        }
+        await _fetchScorecard(isSilent: true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(data['error'] ?? 'No se pudo rechazar la tarjeta.'), backgroundColor: Colors.red),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+      }
+    }
+  }
+
+  void _mostrarDialogoRechazar() {
+    final motivoCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('⚠️ Reportar un error', textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Se borrarán las firmas existentes y nadie podrá firmar hasta que el Proshop corrija la tarjeta.\n',
+                textAlign: TextAlign.justify),
+            TextField(
+              controller: motivoCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: 'Ej: el hoyo 7 de Juan está mal anotado',
+                labelText: 'Motivo (opcional)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepOrange, foregroundColor: Colors.white),
+            icon: const Icon(Icons.flag, size: 16),
+            label: const Text('RECHAZAR'),
+            onPressed: () {
+              Navigator.pop(context);
+              _rechazarTarjeta(motivoCtrl.text.trim());
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _mostrarDialogoFirma() {
@@ -2119,7 +2231,9 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: Scaffold(
       appBar: TeeClubAppBar(
         titulo: 'Score: ${widget.timeString} hrs',
         botonesExtra: [
@@ -2223,17 +2337,24 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                                               )
                                             ));
                                           },
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                          child: Container(
+                                            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF1B5E20).withValues(alpha: 0.10),
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(vertical: 6),
                                             child: Column(
                                               mainAxisAlignment: MainAxisAlignment.center,
                                               children: [
-                                                Text('$holeNumber', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                                Text('$holeNumber', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1B5E20))),
                                                 const SizedBox(height: 2),
                                                 Icon(
-                                                  Icons.location_on, 
-                                                  size: 14, 
-                                                  color: _topografiaCancha.containsKey(holeNumber) ? Colors.green : Colors.orange
+                                                  Icons.gps_fixed,
+                                                  size: 15,
+                                                  color: _topografiaCancha.containsKey(holeNumber)
+                                                      ? const Color(0xFF1B5E20)
+                                                      : Colors.orange,
                                                 ),
                                               ],
                                             ),
@@ -2323,6 +2444,29 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                       }
                     }),
                     const SizedBox(height: 8),
+                    // ⚠️ Tarjeta rechazada (ver POST /scores/rechazar): nadie
+                    // puede firmar hasta que el Proshop corrija.
+                    if (!widget.soloLectura && _rechazadaAt != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.orange.shade300),
+                        ),
+                        child: Row(children: [
+                          const Icon(Icons.report_gmailerrorred, color: Colors.deepOrange, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Tarjeta rechazada${(_rechazoMotivo?.isNotEmpty ?? false) ? ': $_rechazoMotivo' : ''} — esperando corrección del Proshop.',
+                              style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w600, fontSize: 12.5),
+                            ),
+                          ),
+                        ]),
+                      ),
                     // Botón solo para el usuario actual si no ha firmado
                     // (oculto en modo solo lectura: Tarjetas Historial solo consulta)
                     if (!widget.soloLectura)
@@ -2349,25 +2493,35 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                           ]),
                         );
                       }
-                      return SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.blue[800], foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      return Column(children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _rechazadaAt != null ? Colors.grey : Colors.blue[800],
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.draw),
+                            label: const Text('✍️  FIRMAR MI TARJETA', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5)),
+                            onPressed: _rechazadaAt != null ? null : _mostrarDialogoFirma,
                           ),
-                          icon: const Icon(Icons.draw),
-                          label: const Text('✍️  FIRMAR MI TARJETA', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5)),
-                          onPressed: _mostrarDialogoFirma,
                         ),
-                      );
+                        if (_rechazadaAt == null)
+                          TextButton.icon(
+                            icon: const Icon(Icons.flag_outlined, size: 15, color: Colors.deepOrange),
+                            label: const Text('Reportar un error en la tarjeta', style: TextStyle(color: Colors.deepOrange, fontSize: 12.5)),
+                            onPressed: _mostrarDialogoRechazar,
+                          ),
+                      ]);
                     }),
                   ],
                 ),
               ),
             ],
           ),
-    );
+      ), // Scaffold
+    ); // MediaQuery
   }
 }

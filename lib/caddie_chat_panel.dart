@@ -131,7 +131,9 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
       setState(() {
         _mensajes.insert(0, {
           'isUser': false,
-          'text': data['success'] ? data['respuesta'] : 'Disculpa, no pude entender eso.',
+          'text': data['success']
+              ? data['respuesta']
+              : '⚠️ ${data['error'] ?? 'No pude procesar esa pregunta. Intenta de nuevo.'}',
           'image': null,
         });
       });

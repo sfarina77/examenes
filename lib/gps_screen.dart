@@ -114,6 +114,21 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   bool _blinkOn = true;
   Timer? _blinkTimer;
 
+  // ✨ INYECTADO: cronómetro de 180s para "buscar pelota". Vive en ESTE
+  // State (el mismo para toda la ronda, ver _cambiarHoyo — no se recrea al
+  // cambiar de hoyo con las flechas), y se basa en un timestamp real
+  // (_busquedaInicio) en vez de un contador que se decrementa — así, si el
+  // jugador se mueve a otro hoyo para corregir un golpe (o la app pasa a
+  // segundo plano), el tiempo restante sigue calculándose correctamente
+  // desde cuándo se activó, sin reiniciarse. Se persiste en SharedPreferences
+  // por si la app se cierra del todo durante la búsqueda.
+  DateTime? _busquedaInicio;
+  int? _busquedaHoyo;
+  Timer? _busquedaTicker;
+  String get _keyBusquedaInicio => 'tc_busqueda_inicio_${widget.teeTimeId ?? "sin_id"}';
+  String get _keyBusquedaHoyo => 'tc_busqueda_hoyo_${widget.teeTimeId ?? "sin_id"}';
+  static const int _busquedaDuracionSeg = 180;
+
   // ✨ INYECTADO: precisión y suavizado del GPS. El GPS del celular reporta
   // fixes con error horizontal variable (3-15m a cielo abierto, pero puede
   // saltar a 30-50m+ bajo árboles, nubes o cerca de edificios). Sin filtrar
@@ -236,6 +251,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _tickCronometros = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
+    _restaurarBusquedaPelota();
     // ✨ INYECTADO (#32): parpadeo rápido (cada 500ms) para el aviso rojo del
     // cronómetro de hoyo después de los 16 minutos.
     _blinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -302,9 +318,33 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       final data = json.decode(res.body);
       if (data['success'] != true || data['data'] == null) return;
       if (!mounted) return;
+
+      final nuevaLista = List<dynamic>.from(data['data']);
       setState(() {
-        _playersDataLocal = List<dynamic>.from(data['data']);
+        _playersDataLocal = nuevaLista;
       });
+
+      // ✨ FIX (timer): si el servidor ya registró un score para el hoyo
+      // en el que cree estar este jugador (porque otro anotó por él, o desde
+      // la tarjeta completa), avanzamos el hoyo y reiniciamos el cronómetro.
+      // Solo aplica si hay un usuario autenticado en esta pantalla.
+      if (widget.currentUserId != null) {
+        final yo = nuevaLista.cast<dynamic>().firstWhere(
+          (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+          orElse: () => null,
+        );
+        if (yo != null) {
+          final holes = (yo['holes'] as List?) ?? [];
+          final hoyoActualData = holes.cast<Map<String, dynamic>>().firstWhere(
+            (h) => (h['hole'] as num?)?.toInt() == _currentHoleNumber,
+            orElse: () => <String, dynamic>{},
+          );
+          // Si el servidor ya tiene golpes para el hoyo actual → avanzar
+          if (hoyoActualData['strokes'] != null && mounted) {
+            _cambiarHoyo(1, autoAvance: true);
+          }
+        }
+      }
     } catch (_) {
       // Sin señal: seguimos mostrando lo que ya tenemos, se reintenta solo
       // en el próximo ciclo de 15s.
@@ -404,6 +444,137 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           .timeout(const Duration(seconds: 10));
     } catch (_) {
       // Sin señal: se sigue jugando igual, solo no queda registrado este tramo.
+    }
+  }
+
+  // ── Cronómetro de 180s para "buscar pelota" ─────────────────────────────
+
+  // Si la app se cerró/pasó a segundo plano con una búsqueda activa, la
+  // retoma calculando cuánto tiempo real ya pasó (no la reinicia). Si ya se
+  // hubiera acabado el tiempo mientras la app estaba cerrada, simplemente la
+  // limpia (no suena el pitido tarde, ya no tiene sentido).
+  Future<void> _restaurarBusquedaPelota() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(_keyBusquedaInicio);
+      if (ms == null) return;
+      final inicio = DateTime.fromMillisecondsSinceEpoch(ms);
+      final elapsed = DateTime.now().difference(inicio).inSeconds;
+      if (elapsed >= _busquedaDuracionSeg) {
+        await prefs.remove(_keyBusquedaInicio);
+        await prefs.remove(_keyBusquedaHoyo);
+        return;
+      }
+      _busquedaInicio = inicio;
+      _busquedaHoyo = prefs.getInt(_keyBusquedaHoyo);
+      _iniciarTickerBusqueda();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  void _iniciarTickerBusqueda() {
+    _busquedaTicker?.cancel();
+    _busquedaTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) { _busquedaTicker?.cancel(); return; }
+      if (_busquedaInicio == null) { _busquedaTicker?.cancel(); return; }
+      final restante = _busquedaDuracionSeg - DateTime.now().difference(_busquedaInicio!).inSeconds;
+      if (restante <= 0) {
+        _finalizarBusquedaPelota(sonar: true);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  // Segundos restantes del cronómetro de búsqueda (0 si no hay ninguna activa).
+  int get _busquedaSegundosRestantes {
+    if (_busquedaInicio == null) return 0;
+    final restante = _busquedaDuracionSeg - DateTime.now().difference(_busquedaInicio!).inSeconds;
+    return restante > 0 ? restante : 0;
+  }
+
+  Future<void> _activarBusquedaPelota() async {
+    if (_busquedaInicio != null) return; // ya hay una activa, no reiniciar
+    final ahora = DateTime.now();
+    setState(() {
+      _busquedaInicio = ahora;
+      _busquedaHoyo = _currentHoleNumber;
+    });
+    _iniciarTickerBusqueda();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_keyBusquedaInicio, ahora.millisecondsSinceEpoch);
+      await prefs.setInt(_keyBusquedaHoyo, _currentHoleNumber);
+    } catch (_) {}
+    HapticFeedback.mediumImpact();
+    _registrarBusquedaPelotaEnBackend(_currentHoleNumber);
+  }
+
+  Future<void> _cancelarBusquedaPelota() async {
+    _busquedaTicker?.cancel();
+    setState(() {
+      _busquedaInicio = null;
+      _busquedaHoyo = null;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keyBusquedaInicio);
+      await prefs.remove(_keyBusquedaHoyo);
+    } catch (_) {}
+  }
+
+  Future<void> _finalizarBusquedaPelota({required bool sonar}) async {
+    _busquedaTicker?.cancel();
+    final hoyoTerminado = _busquedaHoyo;
+    if (mounted) {
+      setState(() {
+        _busquedaInicio = null;
+        _busquedaHoyo = null;
+      });
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keyBusquedaInicio);
+      await prefs.remove(_keyBusquedaHoyo);
+    } catch (_) {}
+    if (sonar) {
+      // ✨ Pitido con el sonido de sistema (sin agregar paquetes ni assets
+      // nuevos) + vibración, para que se note aunque el teléfono esté en el
+      // bolsillo. Se repite 3 veces con una pequeña pausa para que sea
+      // difícil no notarlo en la cancha.
+      for (int i = 0; i < 3; i++) {
+        SystemSound.play(SystemSoundType.alert);
+        HapticFeedback.heavyImpact();
+        await Future.delayed(const Duration(milliseconds: 400));
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('⏰ Se acabó el tiempo de buscar la pelota (hoyo ${hoyoTerminado ?? _currentHoleNumber}).'),
+            backgroundColor: Colors.orange[800],
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
+
+  // Guarda en el backend quién activó la búsqueda y en qué hoyo, para que
+  // quede en la información de la tarjeta/ronda (ver GET /scores/card ->
+  // busquedas_pelota). "Fire and forget": si falla no bloquea al jugador.
+  Future<void> _registrarBusquedaPelotaEnBackend(int holeNumber) async {
+    final teeTimeId = widget.teeTimeId;
+    final userId = widget.currentUserId;
+    if (teeTimeId == null) return;
+    try {
+      await http.post(
+        Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/busqueda-pelota'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'user_id': userId, 'hole_number': holeNumber}),
+      ).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Sin señal: la búsqueda sigue funcionando en el teléfono igual, solo
+      // no queda el registro en la tarjeta para esta activación puntual.
     }
   }
 
@@ -528,6 +699,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _blinkTimer?.cancel();
     _pollAnclaPrecision?.cancel();
     _watchAccionesSubscription?.cancel();
+    _busquedaTicker?.cancel();
     // ✨ INYECTADO: al salir del GPS (volver a la tarjeta) se termina la
     // Live Activity — ya no tiene sentido seguir mostrando hoyo/distancia.
     LiveActivityService.instance.terminar();
@@ -1125,40 +1297,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     _distCenter = (Geolocator.distanceBetween(_latActual, _lngActual, greenCenterLat, greenCenterLng) * 1.09361).round();
     _distBack = (Geolocator.distanceBetween(_latActual, _lngActual, puntosGreen[2]['lat']!, puntosGreen[2]['lng']!) * 1.09361).round();
 
-    // ✨ FIX: la altitud GPS del teléfono es poco confiable (puede saltar
-    // 50-100+ metros sin aviso). Antes se usaba 1 a 1 y sin filtro, lo que
-    // disparaba la "distancia jugada" muy por encima de lo real.
-    // Ahora: (1) solo se aplica si el propio GPS reporta buen margen de
-    // error vertical, (2) se usa la regla estándar de golf (~1/3 del
-    // desnivel bruto, no 1 a 1), y (3) se acota a un máximo razonable.
-    int altYards = 0;
-    final double altAcc = position.altitudeAccuracy; // geolocator: 0.0 si no está disponible
-    if (altAcc > 0 && altAcc <= 10) {
-      double diffMetros = greenAlt - position.altitude;
-      altYards = (((diffMetros / 3) * 1.09361).round()).clamp(-25, 25);
-    }
-    double bearing = Geolocator.bearingBetween(_latActual, _lngActual, greenCenterLat, greenCenterLng);
-    if (bearing < 0) bearing += 360;
-
-    // ✨ INYECTADO (#30): mismo ajuste de viento/elevación, pero calculado
-    // también hacia el punto de FRENTE y de FONDO del green (no solo el
-    // centro) — el rumbo hacia cada bandera puede diferir un poco del rumbo
-    // al centro, sobre todo en hoyos en diagonal ("dogleg"), así que el
-    // componente de viento de frente/cola para cada bandera se calcula con
-    // su propio rumbo en vez de reusar el del centro.
-    double bearingFront = Geolocator.bearingBetween(_latActual, _lngActual, puntosGreen[0]['lat']!, puntosGreen[0]['lng']!);
-    if (bearingFront < 0) bearingFront += 360;
-    double bearingBack = Geolocator.bearingBetween(_latActual, _lngActual, puntosGreen[2]['lat']!, puntosGreen[2]['lng']!);
-    if (bearingBack < 0) bearingBack += 360;
-
+    // Distancia directa GPS sin ajustes de altitud ni clima —
+    // se muestra la yardada real (Haversine) al centro/frente/atrás del green.
     if (mounted) {
       setState(() {
-        _playsLike = _distCenter + altYards + _ajusteClimaYardas(_distCenter, bearing);
-        if (_playsLike < 0) _playsLike = 0;
-        _playsLikeFront = _distFront + altYards + _ajusteClimaYardas(_distFront, bearingFront);
-        if (_playsLikeFront < 0) _playsLikeFront = 0;
-        _playsLikeBack = _distBack + altYards + _ajusteClimaYardas(_distBack, bearingBack);
-        if (_playsLikeBack < 0) _playsLikeBack = 0;
+        _playsLike = _distCenter;
+        _playsLikeFront = _distFront;
+        _playsLikeBack = _distBack;
         _isLoadingLocation = false;
       });
     }
@@ -2195,8 +2340,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       children: [
         Text(titulo, style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
         Text('$yardas', style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.bold, height: 1.1)),
-        if (jugada != null && !_modoTorneo)
-          Text('Jugado: $jugada', style: const TextStyle(color: Colors.amberAccent, fontSize: 10, fontWeight: FontWeight.bold)),
+        // "Jugado" eliminado — la distancia mostrada ya es la distancia real GPS.
       ],
     );
   }
@@ -2245,12 +2389,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   @override
   Widget build(BuildContext context) {
     double windRotation = (_windDirectionDeg - _heading + 180) * (math.pi / 180);
-    // ✨ INYECTADO: ya no hay AppBar (tapaba y bloqueaba los toques sobre las
-    // fichas de jugadores). Usamos el inset de la barra de estado/notch para
-    // ubicar el botón de volver y las fichas sin que el iPhone las recorte.
     final double topSafe = MediaQuery.of(context).padding.top;
 
-    return Scaffold(
+    // Fijar escala de texto a 1.0 en toda la pantalla GPS para que el layout
+    // de distancias/hoyos no se rompa si el usuario tiene fuente grande en el sistema.
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: Scaffold(
       body: Stack(
         children: [
           GoogleMap(
@@ -2385,6 +2530,27 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     child: const Text('📝', style: TextStyle(fontSize: 18)),
                   ),
                 ],
+                // ✨ INYECTADO: cronómetro de 180s para buscar pelota. Si ya
+                // hay una búsqueda activa, el botón muestra el tiempo restante
+                // en vez del ícono y tocarlo la cancela (por si ya la encontraron).
+                const SizedBox(height: 10),
+                FloatingActionButton(
+                  mini: true, heroTag: "btn_buscar_pelota",
+                  backgroundColor: _busquedaInicio != null ? Colors.orange[800] : Colors.black87,
+                  onPressed: () {
+                    if (_busquedaInicio != null) {
+                      _cancelarBusquedaPelota();
+                    } else {
+                      _activarBusquedaPelota();
+                    }
+                  },
+                  child: _busquedaInicio != null
+                      ? Text(
+                          '${(_busquedaSegundosRestantes ~/ 60).toString().padLeft(1, '0')}:${(_busquedaSegundosRestantes % 60).toString().padLeft(2, '0')}',
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                        )
+                      : const Text('🔍', style: TextStyle(fontSize: 18)),
+                ),
                 // ✨ INYECTADO: botón único Ubicar/Solicitar carrito — se
                 // oculta por completo si el mesero marcó el carrito como "sin
                 // servicio" (_carritoDisponible, ver _verificarDisponibilidadCarrito).
@@ -2602,6 +2768,6 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           )
         ],
       ),
-    );
+    )); // Scaffold + MediaQuery
   }
 }

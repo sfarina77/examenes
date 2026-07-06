@@ -53,4 +53,14 @@ final class WatchConnectivityManager: NSObject, ObservableObject, WCSessionDeleg
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         aplicar(applicationContext)
     }
+    func sessionReachabilityDidChange(_ session: WCSession) {}
+
+    // sessionDidBecomeInactive y sessionDidDeactivate solo existen en iOS —
+    // en watchOS no son parte del protocolo WCSessionDelegate.
+    #if os(iOS)
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidDeactivate(_ session: WCSession) {
+        WCSession.default.activate()
+    }
+    #endif
 }

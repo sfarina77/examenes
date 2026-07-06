@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -46,11 +47,26 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
   bool _subiendoFoto = false;
   Uint8List? _fotoNuevaBytes;
   int _fotoCacheBuster = DateTime.now().millisecondsSinceEpoch;
+  String _versionTexto = '';
 
   @override
   void initState() {
     super.initState();
     _cargarPerfil();
+    _cargarVersion();
+  }
+
+  // ✨ INYECTADO: mostrar versión/build instalados en el dispositivo, para
+  // poder confirmar a simple vista (ej. parado en la cancha) qué build está
+  // corriendo sin tener que conectar el cable a Xcode.
+  Future<void> _cargarVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() => _versionTexto = 'v${info.version} (build ${info.buildNumber})');
+    } catch (_) {
+      // Si falla (ej. plataforma no soportada), simplemente no se muestra.
+    }
   }
 
   @override
@@ -491,6 +507,15 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Text('Guardar cambios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                       ),
+                      if (_versionTexto.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        Center(
+                          child: Text(
+                            'TeeClub $_versionTexto',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
