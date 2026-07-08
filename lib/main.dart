@@ -25,6 +25,7 @@ import 'handicap_screen.dart';
 import 'club_screen.dart';
 import 'caddie_screen.dart';
 import 'eventos_screen.dart';
+import 'directorio_screen.dart';
 import 'tarjetas_historial_screen.dart';
 import 'cart_screen.dart';
 import 'emergency_screen.dart';
@@ -71,7 +72,7 @@ void main() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   } catch (e) {
-    print('No se pudo inicializar Firebase: $e');
+    debugPrint('No se pudo inicializar Firebase: $e');
   }
   runApp(const ParagonApp());
 }
@@ -420,6 +421,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // (perfil, invitaciones, estado de cuenta).
                   _buildMenuButton('Club', Icons.workspace_premium, Colors.blueGrey, () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
+                  }),
+                  _buildMenuButton('Contactos', Icons.contacts, Colors.indigo, () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const DirectorioScreen()));
                   }),
                 ],
         ),
@@ -849,7 +853,7 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
     try {
       final response = await http.get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/members?user_id=${widget.userId}'));
       if (response.statusCode == 200) setState(() { membersList = json.decode(response.body)['data']; });
-    } catch (e) { print(e); }
+    } catch (e) { debugPrint('$e'); }
   }
   
   @override
@@ -1096,7 +1100,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> {
       final data = json.decode(response.body);
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'] ?? (action == 'accept' ? 'Aceptado' : 'Rechazado')), backgroundColor: action == 'accept' ? Colors.green[700] : Colors.red[700], behavior: SnackBarBehavior.floating)); }
       _fetchMyBookings();
-    } catch (e) { print(e); }
+    } catch (e) { debugPrint('$e'); }
   }
 
   // ✨ RESTAURADO: "Descartar" una reserva que al final no se pudo jugar
@@ -1333,7 +1337,7 @@ class WeatherService {
         final data = json.decode(response.body); final current = data['current_weather'];
         return { 'temp': (current['temperature'] as num).round(), 'wind_speed': current['windspeed'], 'wind_direction': _getWindDirection((current['winddirection'] as num).toDouble()), 'icon': _getWeatherIcon((current['weathercode'] as num).toInt()) };
       }
-    } catch (e) { print("Error clima: $e"); }
+    } catch (e) { debugPrint("Error clima: $e"); }
     return null;
   }
   String _getWindDirection(double degrees) {
@@ -1422,7 +1426,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         });
       }
     } catch (e) {
-      print("Error cargando topografía: $e");
+      debugPrint("Error cargando topografía: $e");
     }
   }
 
@@ -1479,7 +1483,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
           }
         }
       }
-    } catch (e) { print("Error cargando tarjeta: $e"); }
+    } catch (e) { debugPrint("Error cargando tarjeta: $e"); }
   }
 
   Future<void> _confirmarTeeEnBackend(int uid, String tee) async {
@@ -1489,7 +1493,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         headers: {'Content-Type': 'application/json'},
         body: json.encode({'tee_time_id': widget.teeTimeId, 'user_id': uid, 'tee': tee}),
       );
-    } catch (e) { print('Error confirmando tee: $e'); }
+    } catch (e) { debugPrint('Error confirmando tee: $e'); }
   }
 
   void _mostrarDialogoConfirmarTee(dynamic player) {
@@ -1960,7 +1964,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         body: json.encode({'pdf_base64': base64Pdf, 'user_id': widget.currentUserId}),
       ).timeout(const Duration(seconds: 20));
     } catch (e) {
-      print('Error subiendo PDF de tarjeta: $e');
+      debugPrint('Error subiendo PDF de tarjeta: $e');
     }
   }
 

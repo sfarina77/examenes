@@ -122,16 +122,16 @@ class _TvKiosco720ScreenState extends State<TvKiosco720Screen> with SingleTicker
     _videoController = VideoPlayerController.networkUrl(Uri.parse(videoUrl));
     _videoController!.initialize().then((_) {
       if (!mounted) return;
-      setState(() {}); 
-      _videoController!.setVolume(1.0); 
+      setState(() {});
+      _videoController!.setVolume(1.0);
       _videoController!.play().then((_) { setState(() {}); }).catchError((e) { setState(() {}); });
       _videoController!.addListener(() {
         if (_videoController!.value.position == _videoController!.value.duration) {
-          _videoController!.removeListener(() {}); 
+          _videoController!.removeListener(() {});
           _inicializarSiguienteVideo();
         }
       });
-    }).catchError((e) => debugPrint("Error video: $e"));
+    }).catchError((e) { debugPrint("Error video: $e"); });
   }
 
   Future<void> _fetchLeaderboardData() async {

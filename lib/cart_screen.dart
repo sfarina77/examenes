@@ -40,7 +40,7 @@ class _CartScreenState extends State<CartScreen> {
 
   Future<void> _obtenerMiUbicacion() async {
     try {
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
       if (!mounted) return;
       setState(() => _miPosicion = pos);
     } catch (_) {}
@@ -82,7 +82,7 @@ class _CartScreenState extends State<CartScreen> {
     Position? pos = _miPosicion;
     if (pos == null) {
       try {
-        pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+        pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
       } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

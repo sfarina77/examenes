@@ -31,8 +31,8 @@ class HoleGpsScreen extends StatefulWidget {
   final int totalHoyos;
   final bool tarjetaYaFirmada;
   final void Function(dynamic player, dynamic holeData, int? strokes)? onGuardarGolpe;
-  // ✨ INYECTADO: id del horario/grupo (tee_time), necesario para Match Play
-  // y Apuestas (Nassau) — sin esto no se puede mostrar el botón ⚔️.
+  // id del horario/grupo (tee_time), usado para cargar la tarjeta y el
+  // estado de la ronda de este grupo.
   final int? teeTimeId;
   // ✨ INYECTADO: para poder calcular y mostrar el total de golpes acumulado
   // DE QUIEN ESTÁ MIRANDO LA PANTALLA (no de todo el grupo) — ver _miTotal().
@@ -286,8 +286,8 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     }
 
     // ✨ INYECTADO: al entrar al GPS ya se está "en juego" — se dispara el
-    // bloqueo de la ronda (modo de juego, parejas y apuestas dejan de poder
-    // editarse) y se congela el handicap de cada jugador en ese instante,
+    // bloqueo de la ronda (el modo de juego deja de poder editarse)
+    // y se congela el handicap de cada jugador en ese instante,
     // para que la tarjeta quede como un registro histórico inmutable. Es
     // idempotente: si la ronda ya estaba bloqueada, el backend no hace nada.
     _iniciarRondaSiAplica();
@@ -672,8 +672,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           .timeout(const Duration(seconds: 10));
     } catch (_) {
       // Si falla (sin señal, etc.) no bloqueamos el GPS — el backend lo
-      // intentará de nuevo en la próxima oportunidad (p. ej. al abrir el
-      // diálogo de Match Play/Apuestas).
+      // intentará de nuevo en la próxima oportunidad.
     }
   }
 
@@ -923,7 +922,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     double? lng = _currentPosition?.longitude;
     if (lat == null || lng == null) {
       try {
-        final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+        final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
         lat = pos.latitude;
         lng = pos.longitude;
       } catch (_) {
@@ -1017,7 +1016,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
 
     final ui.Image image = await pictureRecorder.endRecording().toImage(60, 70);
     final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    return BitmapDescriptor.fromBytes(byteData!.buffer.asUint8List());
+    return BitmapDescriptor.bytes(byteData!.buffer.asUint8List());
   }
 
   Future<BitmapDescriptor> _dibujarBolaDeGolf() async {
@@ -1027,7 +1026,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     canvas.drawCircle(const Offset(25, 25), 15, Paint()..color = Colors.black87..style = PaintingStyle.stroke..strokeWidth = 2);
     final ui.Image image = await pictureRecorder.endRecording().toImage(50, 50);
     final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    return BitmapDescriptor.fromBytes(byteData!.buffer.asUint8List());
+    return BitmapDescriptor.bytes(byteData!.buffer.asUint8List());
   }
 
   void _procesarDatosDelHoyo() {
@@ -1069,11 +1068,14 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
   }
 
   void _actualizarLineasTiro() {
+    if (!mounted) return; // ✨ fix: el stream de posición puede entregar un
+    // último evento justo después de salir de esta pantalla (dispose() no
+    // cancela el evento ya en vuelo) — sin este chequeo, setState() truena.
     if (_currentPosition == null) return;
     List<LatLng> points = [LatLng(_currentPosition!.latitude, _currentPosition!.longitude)];
-    if (_puntoObjetivo != null) points.add(_puntoObjetivo!); 
-    points.add(LatLng(greenCenterLat, greenCenterLng)); 
-    
+    if (_puntoObjetivo != null) points.add(_puntoObjetivo!);
+    points.add(LatLng(greenCenterLat, greenCenterLng));
+
     setState(() {
       _polylines.removeWhere((p) => p.polylineId.value == 'tiro_laser');
       _polylines.add(Polyline(
@@ -1214,7 +1216,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
 
     try {
       // 1. Obtener clima y posición inicial
-      Position position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation);
+      Position position = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.bestForNavigation));
       _currentPosition = position;
       _actualizarLineasTiro();
 
@@ -1365,16 +1367,20 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     // quieto (ej. en el green, leyendo el putt) iOS puede dejar descansar el
     // chip GPS sin que se note, porque la distancia no cambia si no hay
     // movimiento — y se reactiva solo apenas detecta que la persona se mueve.
-    // ✨ FIX: en iOS hace falta AppleSettings (no el LocationSettings genérico)
-    // para que el GPS siga entregando posiciones con la app en segundo plano.
+    // ✨ En iOS usamos AppleSettings para afinar precisión/filtro.
+    // NOTA (App Store 2.5.4): la ubicación en SEGUNDO PLANO se desactivó por
+    // ahora (allowBackgroundLocationUpdates: false y sin 'location' en
+    // UIBackgroundModes del Info.plist). El GPS sigue funcionando con la app
+    // abierta; solo se pausa con la pantalla bloqueada. Se reactivará en una
+    // versión posterior con el video demostrativo que pide Apple.
     final LocationSettings locationSettings = Platform.isIOS
         ? AppleSettings(
             accuracy: LocationAccuracy.high,
             distanceFilter: 4,
             activityType: ActivityType.fitness,
             pauseLocationUpdatesAutomatically: true,
-            showBackgroundLocationIndicator: true,
-            allowBackgroundLocationUpdates: true,
+            showBackgroundLocationIndicator: false,
+            allowBackgroundLocationUpdates: false,
           )
         : const LocationSettings(
             accuracy: LocationAccuracy.high,
@@ -1404,7 +1410,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         final estado = await _battery.batteryState;
         if (nivel <= 20 && estado != BatteryState.charging) return;
 
-        final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation);
+        final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.bestForNavigation));
         if (!mounted) return;
         _currentPosition = pos;
         _recalcularDistanciasTotales(pos);
@@ -1471,7 +1477,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
       _recalcularDistanciasTotales(_currentPosition!);
       if (!_modoBrujula3D) _centrarCamaraHaciaGreen(_currentPosition!);
     } else {
-      Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.bestForNavigation).then((pos) {
+      Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.bestForNavigation)).then((pos) {
         if (!mounted) return;
         _currentPosition = pos;
         _recalcularDistanciasTotales(pos);
@@ -1920,413 +1926,6 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
     );
   }
 
-  // ✨ INYECTADO: Match Play (1v1) + Apuestas Nassau (Front 9 / Back 9 /
-  // Total 18). Permite a cualquier jugador del grupo (sin pasar por el
-  // admin web) cambiar el modo de juego, armar parejas con los jugadores
-  // de este horario y ver el resultado en vivo — se recalcula siempre del
-  // lado del backend a partir de los golpes ya anotados.
-  void _mostrarDialogoMatchPlayApuestas() {
-    final teeTimeId = widget.teeTimeId;
-    if (teeTimeId == null) return;
-
-    String gameMode = 'stroke';
-    List<dynamic> matchData = [];
-    bool cargando = true;
-    bool cargaIniciada = false;
-    // ✨ INYECTADO: una vez que la ronda arrancó (locked_at en el backend),
-    // el modo de juego, las parejas y las apuestas quedan fijos — esta
-    // pantalla pasa a ser de solo lectura para esa configuración. El armado
-    // ahora se hace antes, desde "Mis Reservas".
-    bool locked = false;
-    String? error;
-    int? selA, selB;
-    final montoFrontCtrl = TextEditingController();
-    final montoBackCtrl = TextEditingController();
-    final montoTotalCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            Future<void> cargar() async {
-              setModalState(() => cargando = true);
-              try {
-                final res = await http
-                    .get(Uri.parse('$_kApiBaseCarrito/match-play/$teeTimeId'))
-                    .timeout(const Duration(seconds: 10));
-                final data = json.decode(res.body);
-                if (data['success'] == true) {
-                  setModalState(() {
-                    gameMode = data['game_mode']?.toString() ?? 'stroke';
-                    matchData = data['data'] ?? [];
-                    locked = data['locked'] == true;
-                    cargando = false;
-                    error = null;
-                  });
-                } else {
-                  setModalState(() { error = data['error']?.toString() ?? 'Error.'; cargando = false; });
-                }
-              } catch (e) {
-                setModalState(() { error = 'No se pudo cargar.'; cargando = false; });
-              }
-            }
-
-            if (!cargaIniciada) {
-              cargaIniciada = true;
-              Future.microtask(cargar);
-            }
-
-            final jugadoresUsados = <int>{};
-            for (final pj in matchData) {
-              final a = pj['jugador_a']?['booking_id'];
-              final b = pj['jugador_b']?['booking_id'];
-              if (a != null) jugadoresUsados.add((a as num).toInt());
-              if (b != null) jugadoresUsados.add((b as num).toInt());
-            }
-            final disponibles = (_playersData ?? [])
-                .where((p) => !jugadoresUsados.contains((p['booking_id'] as num?)?.toInt()))
-                .toList();
-
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Text('⚔️ Match Play / Apuestas', textAlign: TextAlign.center),
-              content: SizedBox(
-                width: 320,
-                child: cargando
-                    ? const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()))
-                    : SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (error != null)
-                              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
-                            if (locked)
-                              // ✨ INYECTADO: ronda ya en juego — el modo se
-                              // configuró antes, desde Mis Reservas, y ya no
-                              // se puede tocar acá.
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Icon(Icons.lock, size: 14, color: Colors.grey),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Modo: ${gameMode == 'match_play' ? 'Match Play' : 'Stroke Play'} (bloqueado, la ronda ya está en juego)',
-                                        style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Row(
-                                children: [
-                                  const Text('Modo:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                  const SizedBox(width: 10),
-                                  ChoiceChip(
-                                    label: const Text('Stroke Play'),
-                                    selected: gameMode == 'stroke',
-                                    onSelected: (_) async {
-                                      await http.put(Uri.parse('$_kApiBaseCarrito/admin/tee-times/$teeTimeId'),
-                                          headers: {'Content-Type': 'application/json'}, body: json.encode({'game_mode': 'stroke'}));
-                                      await cargar();
-                                    },
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ChoiceChip(
-                                    label: const Text('Match Play'),
-                                    selected: gameMode == 'match_play',
-                                    onSelected: (_) async {
-                                      await http.put(Uri.parse('$_kApiBaseCarrito/admin/tee-times/$teeTimeId'),
-                                          headers: {'Content-Type': 'application/json'}, body: json.encode({'game_mode': 'match_play'}));
-                                      await cargar();
-                                    },
-                                  ),
-                                ],
-                              ),
-                            const SizedBox(height: 12),
-                            ...matchData.map<Widget>((pj) => _filaPareja(pj, gameMode, teeTimeId, cargar, locked)),
-                            if (matchData.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Text(
-                                  locked
-                                      ? 'Esta ronda ya está en juego y no se armaron parejas antes de empezar.'
-                                      : 'Todavía no hay parejas armadas en este grupo.',
-                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                ),
-                              ),
-                            const Divider(),
-                            // ✨ INYECTADO: armar parejas/apuestas nuevas ya no se hace
-                            // desde acá una vez que la ronda está en juego — eso se
-                            // configura antes, desde Mis Reservas.
-                            if (!locked && disponibles.length >= 2) ...[
-                              const Text('Armar pareja nueva', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 6),
-                              Row(children: [
-                                Expanded(
-                                  child: DropdownButton<int>(
-                                    isExpanded: true,
-                                    value: selA,
-                                    hint: const Text('Jugador A', style: TextStyle(fontSize: 12)),
-                                    items: disponibles
-                                        .map((p) => DropdownMenuItem(
-                                              value: (p['booking_id'] as num).toInt(),
-                                              child: Text(p['name']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
-                                            ))
-                                        .toList(),
-                                    onChanged: (v) => setModalState(() => selA = v),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: DropdownButton<int>(
-                                    isExpanded: true,
-                                    value: selB,
-                                    hint: const Text('Jugador B', style: TextStyle(fontSize: 12)),
-                                    items: disponibles
-                                        .where((p) => (p['booking_id'] as num).toInt() != selA)
-                                        .map((p) => DropdownMenuItem(
-                                              value: (p['booking_id'] as num).toInt(),
-                                              child: Text(p['name']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
-                                            ))
-                                        .toList(),
-                                    onChanged: (v) => setModalState(() => selB = v),
-                                  ),
-                                ),
-                              ]),
-                              const SizedBox(height: 8),
-                              const Text('Apuesta Nassau (opcional, \$ por jugador):', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                              const SizedBox(height: 4),
-                              Row(children: [
-                                Expanded(child: TextField(controller: montoFrontCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Front', isDense: true))),
-                                const SizedBox(width: 6),
-                                Expanded(child: TextField(controller: montoBackCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Back', isDense: true))),
-                                const SizedBox(width: 6),
-                                Expanded(child: TextField(controller: montoTotalCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total', isDense: true))),
-                              ]),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
-                                  onPressed: (selA != null && selB != null)
-                                      ? () async {
-                                          final res = await http.post(
-                                            Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/parejas'),
-                                            headers: {'Content-Type': 'application/json'},
-                                            body: json.encode({'booking_id_a': selA, 'booking_id_b': selB}),
-                                          );
-                                          final data = json.decode(res.body);
-                                          if (data['success'] == true) {
-                                            final montoF = double.tryParse(montoFrontCtrl.text) ?? 0;
-                                            final montoB = double.tryParse(montoBackCtrl.text) ?? 0;
-                                            final montoT = double.tryParse(montoTotalCtrl.text) ?? 0;
-                                            if (montoF > 0 || montoB > 0 || montoT > 0) {
-                                              await http.put(
-                                                Uri.parse('$_kApiBaseCarrito/parejas/${data['pareja_id']}/apuesta'),
-                                                headers: {'Content-Type': 'application/json'},
-                                                body: json.encode({'monto_front': montoF, 'monto_back': montoB, 'monto_total': montoT}),
-                                              );
-                                            }
-                                            selA = null; selB = null;
-                                            montoFrontCtrl.clear(); montoBackCtrl.clear(); montoTotalCtrl.clear();
-                                            await cargar();
-                                          } else if (mounted) {
-                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['error']?.toString() ?? 'No se pudo crear la pareja.')));
-                                          }
-                                        }
-                                      : null,
-                                  child: const Text('+ Crear pareja'),
-                                ),
-                              ),
-                            ] else if (matchData.isNotEmpty)
-                              const Text('Todos los jugadores ya tienen pareja asignada.', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                          ],
-                        ),
-                      ),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // Fila de resultado de una pareja (match play y/o apuesta Nassau).
-  Widget _filaPareja(dynamic pj, String gameMode, int teeTimeId, Future<void> Function() recargar, bool locked) {
-    final nombreA = pj['jugador_a']?['nombre']?.toString() ?? 'A';
-    final nombreB = pj['jugador_b']?['nombre']?.toString() ?? 'B';
-    final match = pj['match'];
-    final apuesta = pj['apuesta'];
-
-    String etiquetaGanador(String? g) {
-      if (g == null) return 'pendiente';
-      if (g == 'empate') return 'empate';
-      return g == 'a' ? nombreA.split(' ').first : nombreB.split(' ').first;
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(child: Text('$nombreA  vs  $nombreB', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
-              // ✨ INYECTADO: con la ronda en juego ya no se puede deshacer
-              // una pareja desde acá — quedó fija desde Mis Reservas.
-              if (!locked)
-                GestureDetector(
-                  onTap: () async {
-                    await http.delete(Uri.parse('$_kApiBaseCarrito/parejas/${pj['pareja_id']}'));
-                    await recargar();
-                  },
-                  child: const Icon(Icons.close, color: Colors.redAccent, size: 16),
-                ),
-            ],
-          ),
-          if (gameMode == 'match_play' && match != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(match['status']?.toString() ?? '', style: const TextStyle(color: Color(0xFF1B5E20), fontSize: 11, fontWeight: FontWeight.bold)),
-            ),
-          if (apuesta != null) ...[
-            const SizedBox(height: 4),
-            Text('Front \$${apuesta['front']['monto']}: ${etiquetaGanador(apuesta['front']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-            Text('Back \$${apuesta['back']['monto']}: ${etiquetaGanador(apuesta['back']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-            Text('Total \$${apuesta['total']['monto']}: ${etiquetaGanador(apuesta['total']['ganador'] as String?)}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ✨ INYECTADO: Medal Play / Skins — apuestas grupales configuradas antes
-  // desde Mis Reservas. Se resuelven solas a partir de los golpes ya
-  // anotados; este diálogo solo las muestra de lectura. (Wolf y Bingo Bango
-  // Bongo se quitaron de la app: requerían marcar a mano una decisión/evento
-  // por hoyo y si nadie lo hacía el resultado quedaba vacío/confuso.)
-  void _mostrarDialogoApuestasGrupales() {
-    final teeTimeId = widget.teeTimeId;
-    if (teeTimeId == null) return;
-
-    List<dynamic> activas = [];
-    bool cargando = true;
-    bool cargaIniciada = false;
-    String? error;
-    Map<String, dynamic>? medalData;
-    Map<String, dynamic>? skinsData;
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            Future<void> cargar() async {
-              setModalState(() => cargando = true);
-              try {
-                final resConfig = await http
-                    .get(Uri.parse('$_kApiBaseCarrito/tee-times/$teeTimeId/apuestas-grupo'))
-                    .timeout(const Duration(seconds: 10));
-                final dataConfig = json.decode(resConfig.body);
-                if (dataConfig['success'] != true) {
-                  setModalState(() { error = dataConfig['error']?.toString() ?? 'Error.'; cargando = false; });
-                  return;
-                }
-                final nuevasActivas = dataConfig['data'] ?? [];
-                final tipos = (nuevasActivas as List).map((a) => a['tipo'].toString()).toSet();
-
-                Map<String, dynamic>? nuevoMedal, nuevoSkins;
-                if (tipos.contains('medal')) {
-                  final r = await http.get(Uri.parse('$_kApiBaseCarrito/apuestas-grupo/$teeTimeId/medal')).timeout(const Duration(seconds: 10));
-                  nuevoMedal = json.decode(r.body);
-                }
-                if (tipos.contains('skins')) {
-                  final r = await http.get(Uri.parse('$_kApiBaseCarrito/apuestas-grupo/$teeTimeId/skins')).timeout(const Duration(seconds: 10));
-                  nuevoSkins = json.decode(r.body);
-                }
-                setModalState(() {
-                  activas = nuevasActivas;
-                  medalData = nuevoMedal; skinsData = nuevoSkins;
-                  cargando = false; error = null;
-                });
-              } catch (e) {
-                setModalState(() { error = 'No se pudo cargar.'; cargando = false; });
-              }
-            }
-
-            if (!cargaIniciada) {
-              cargaIniciada = true;
-              Future.microtask(cargar);
-            }
-
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Text('🎲 Apuestas Grupales', textAlign: TextAlign.center),
-              content: SizedBox(
-                width: 320,
-                child: cargando
-                    ? const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()))
-                    : SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (error != null)
-                              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
-                            if (activas.isEmpty && error == null)
-                              const Text('No se configuró ninguna apuesta grupal para este horario.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-
-                            // --- MEDAL PLAY: solo lectura, se resuelve con los golpes anotados ---
-                            if (medalData != null) ...[
-                              const Text('🏅 Medal Play', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 4),
-                              ...((medalData!['data'] as List?) ?? []).map<Widget>((j) => Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 1),
-                                    child: Text(
-                                      '${j['name']}: neto ${j['total_net']} (${j['hoyos_jugados']}/18)${j['ganador'] == true ? ' 🏆' : ''}',
-                                      style: TextStyle(fontSize: 11, fontWeight: j['ganador'] == true ? FontWeight.bold : FontWeight.normal),
-                                    ),
-                                  )),
-                              const SizedBox(height: 8),
-                            ],
-
-                            // --- SKINS: solo lectura, se resuelve con los golpes anotados ---
-                            if (skinsData != null) ...[
-                              const Text('⛳ Skins', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 4),
-                              ...((skinsData!['data'] as List?) ?? []).map<Widget>((j) => Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 1),
-                                    child: Text('${j['name']}: ${j['skins']} skins (\$${j['monto']})', style: const TextStyle(fontSize: 11)),
-                                  )),
-                            ],
-                          ],
-                        ),
-                      ),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
   // ✨ AJUSTE (#30): ahora acepta opcionalmente la distancia "jugada"
   // (ajustada por viento/elevación) para mostrarla en letras más pequeñas
   // debajo del número principal — igual que ya pasaba con el centro
@@ -2574,13 +2173,6 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                     },
                   ),
                 ],
-                // ✨ QUITADO (26/jun): los botones de Match Play (⚔️) y Apuestas
-                // Grupales (🎲) volvieron a aparecer en GPS sin aportar valor ahí
-                // (el armado de parejas/apuestas vive en "Mis Reservas"). Se quitan
-                // los accesos directos de esta pantalla; el código de los diálogos
-                // (_mostrarDialogoMatchPlayApuestas / _mostrarDialogoApuestasGrupales)
-                // se deja intacto más abajo por si se quiere reconectar desde otra
-                // pantalla más adelante.
               ],
             ),
           ),
@@ -2734,7 +2326,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       ? Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildDistancia('TÚ AL PUNTO', _modoTorneo ? _distanciaAlObjetivo : _distTargetPlaysLike, Colors.white),
+                            _buildDistancia('TÚ AL PUNTO', _distanciaAlObjetivo, Colors.white),
                             IconButton(icon: const Icon(Icons.cancel, color: Colors.white54), onPressed: () => setState(() { _puntoObjetivo = null; _actualizarLineasTiro(); })),
                             _buildDistancia('PUNTO A GREEN', _distanciaObjetivoAlGreen, Colors.amberAccent),
                           ],
@@ -2742,22 +2334,20 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildDistancia('FRENTE', _distFront, Colors.redAccent, jugada: _playsLikeFront),
+                            _buildDistancia('FRENTE', _distFront, Colors.redAccent),
                             Container(width: 1, height: 30, color: Colors.white24),
                             Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Text('CENTRO', style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 2)),
                                 Text(
-                                  _modoTorneo ? '$_distCenter' : '$_playsLike',
+                                  '$_distCenter',
                                   style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold, height: 1.0)
                                 ),
-                                if (!_modoTorneo)
-                                  Text('Línea Recta: $_distCenter', style: const TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold)),
                               ],
                             ),
                             Container(width: 1, height: 30, color: Colors.white24),
-                            _buildDistancia('FONDO', _distBack, Colors.lightBlueAccent, jugada: _playsLikeBack),
+                            _buildDistancia('FONDO', _distBack, Colors.lightBlueAccent),
                           ],
                         ),
                 ],

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -25,7 +26,7 @@ class WeatherService {
         };
       }
     } catch (e) {
-      print("Error obteniendo el clima: $e");
+      debugPrint("Error obteniendo el clima: $e");
     }
     return null;
   }

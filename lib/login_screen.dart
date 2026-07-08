@@ -56,7 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
             localizedReason: 'Usa Face ID o tu huella para entrar a TeeClub',
           );
         } catch (e) {
-          print("Error de biometría: $e");
+          debugPrint("Error de biometría: $e");
         }
 
         if (authenticated) {
@@ -69,7 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
     } catch (e) {
-      print("Error leyendo la bóveda: $e");
+      debugPrint("Error leyendo la bóveda: $e");
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -81,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
         await _storage.write(key: 'user_id', value: userData['user_id'].toString());
         await _storage.write(key: 'user_name', value: userData['name']);
       } catch (e) {
-        print("Error guardando credenciales: $e");
+        debugPrint("Error guardando credenciales: $e");
       }
     }
 

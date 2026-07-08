@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -360,6 +361,50 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
     );
   }
 
+  // ── Eliminar cuenta (requisito App Store 5.1.1) ────────────────────────
+  void _confirmarEliminarCuenta() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar mi cuenta'),
+        content: const Text(
+          'Esta acción es permanente. Se eliminarán tu cuenta y tus datos '
+          'personales, y no podrás volver a iniciar sesión con ellos.\n\n'
+          '¿Deseas continuar?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          TextButton(
+            onPressed: () { Navigator.pop(ctx); _eliminarCuenta(); },
+            child: const Text('Eliminar', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _eliminarCuenta() async {
+    setState(() { _guardando = true; _error = null; });
+    try {
+      final res = await http.post(
+        Uri.parse('$_kApiBase/perfil/eliminar-cuenta'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'user_id': widget.userId}),
+      );
+      final body = json.decode(res.body);
+      if (res.statusCode == 200 && body['success'] == true) {
+        // Borrar la sesión guardada y volver al login.
+        try { await const FlutterSecureStorage().deleteAll(); } catch (_) {}
+        if (!mounted) return;
+        Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
+      } else {
+        setState(() { _error = body['error'] ?? 'No se pudo eliminar la cuenta.'; _guardando = false; });
+      }
+    } catch (e) {
+      setState(() { _error = 'Error de conexión. Intenta de nuevo.'; _guardando = false; });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -506,6 +551,28 @@ class _MiPerfilScreenState extends State<MiPerfilScreen> {
                         child: _guardando
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Text('Guardar cambios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      ),
+                      const SizedBox(height: 28),
+                      const Divider(),
+                      const SizedBox(height: 12),
+                      const Text('Cuenta', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _guardando ? null : _confirmarEliminarCuenta,
+                        icon: const Icon(Icons.delete_forever, color: Colors.red),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red,
+                          side: const BorderSide(color: Colors.red),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        label: const Text('Eliminar mi cuenta'),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Elimina tu cuenta y tus datos personales de forma permanente.',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        textAlign: TextAlign.center,
                       ),
                       if (_versionTexto.isNotEmpty) ...[
                         const SizedBox(height: 18),

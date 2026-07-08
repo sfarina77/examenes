@@ -32,10 +32,6 @@
 	<string>TeeClub necesita acceso a la cámara para que puedas tomar una foto de la posición de tu bola y el Árbitro Virtual te ayude con la regla aplicable.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>TeeClub necesita acceso a Face ID para iniciar sesión de forma rápida y segura.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>TeeClub usa el GPS para calcular tus distancias de tiro, incluso si la app está en segundo plano durante la ronda.</string>
-	<key>NSLocationAlwaysUsageDescription</key>
-	<string>TeeClub usa el GPS para calcular tus distancias de tiro.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>TeeClub necesita tu ubicación para mostrarte el mapa topográfico interactivo del campo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -68,7 +64,6 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
-		<string>location</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

@@ -14,11 +14,10 @@ import GoogleMaps // ✨ 1. AGREGAR ESTA LÍNEA
 
     GeneratedPluginRegistrant.register(with: self)
 
-    // ✨ INYECTADO: puente con el Apple Watch (WatchSessionManager.swift) —
-    // necesita el FlutterViewController ya creado para registrar el canal.
-    if let controller = window?.rootViewController as? FlutterViewController {
-      WatchSessionManager.shared.configure(with: controller)
-    }
+    // ✨ INYECTADO (fix): el registro del canal del Watch se movió a
+    // SceneDelegate.scene(_:willConnectTo:options:) — acá `window` todavía
+    // es nil con el ciclo de vida por escenas (ver SceneDelegate.swift),
+    // así que este bloque nunca llegaba a ejecutar `configure(with:)`.
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

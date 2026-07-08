@@ -129,23 +129,23 @@ class _TvKioscoScreenState extends State<TvKioscoScreen> with SingleTickerProvid
 
     _videoController?.dispose();
     _videoController = VideoPlayerController.networkUrl(Uri.parse(videoUrl));
-    
+
     _videoController!.initialize().then((_) {
       if (!mounted) return;
-      setState(() {}); 
+      setState(() {});
 
-      _videoController!.setVolume(1.0); 
-      
+      _videoController!.setVolume(1.0);
+
       _videoController!.play().then((_) {
-        setState(() {}); 
+        setState(() {});
       }).catchError((error) {
         debugPrint("Navegador bloqueó el autoplay. Esperando clic del usuario.");
-        setState(() {}); 
+        setState(() {});
       });
 
       _videoController!.addListener(() {
         if (_videoController!.value.position == _videoController!.value.duration) {
-          _videoController!.removeListener(() {}); 
+          _videoController!.removeListener(() {});
           _inicializarSiguienteVideo();
         }
       });

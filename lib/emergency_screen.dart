@@ -61,7 +61,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
 
   Future<void> _obtenerMiUbicacion() async {
     try {
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
       if (!mounted) return;
       setState(() => _miPosicion = pos);
     } catch (_) {}
@@ -70,7 +70,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
   Future<Position?> _asegurarPosicion() async {
     if (_miPosicion != null) return _miPosicion;
     try {
-      return await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
     } catch (_) {
       return null;
     }
@@ -140,7 +140,10 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
         builder: (context, setDialogState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Perdí un objeto'),
-          content: Column(
+          content: RadioGroup<String>(
+            groupValue: subtipoSeleccionado,
+            onChanged: (v) => setDialogState(() => subtipoSeleccionado = v!),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -150,10 +153,8 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     value: s,
-                    groupValue: subtipoSeleccionado,
                     activeColor: Colors.deepPurple,
                     title: Text(s),
-                    onChanged: (v) => setDialogState(() => subtipoSeleccionado = v!),
                   )),
               const SizedBox(height: 10),
               TextField(
@@ -166,6 +167,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                 ),
               ),
             ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
