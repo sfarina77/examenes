@@ -660,6 +660,18 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         _actualizarLiveActivity(forzarWatch: true);
         _cambiarHoyo(1, autoAvance: true);
         break;
+      // ✨ Navegación manual de hoyos desde el reloj (‹ / ›). autoAvance
+      // queda en false a propósito: NO anota ni marca el hoyo como
+      // terminado, solo se mueve — mismo comportamiento que las flechas
+      // manuales del GPS en el iPhone (_cambiarHoyo(-1)/(1)).
+      case 'hoyo_anterior':
+        _cambiarHoyo(-1);
+        _actualizarLiveActivity(forzarWatch: true);
+        break;
+      case 'hoyo_siguiente':
+        _cambiarHoyo(1);
+        _actualizarLiveActivity(forzarWatch: true);
+        break;
     }
   }
 
@@ -835,14 +847,14 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.location_on_outlined, color: Color(0xFF1B5E20)),
+              leading: const Icon(Icons.location_on_outlined, color: Color(0xFF2C5545)),
               title: Text(_carritoSolicitado ? 'Dejar de ubicar en el mapa' : 'Ubicar en el mapa'),
               onTap: () => Navigator.pop(context, 'ubicar'),
             ),
             ListTile(
               leading: Icon(
                 tieneSolicitud ? Icons.close : Icons.shopping_cart_outlined,
-                color: tieneSolicitud ? Colors.redAccent : const Color(0xFF1B5E20),
+                color: tieneSolicitud ? Colors.redAccent : const Color(0xFF2C5545),
               ),
               title: Text(tieneSolicitud ? 'Cancelar solicitud' : 'Solicitar carrito'),
               onTap: () => Navigator.pop(context, tieneSolicitud ? 'cancelar' : 'solicitar'),
@@ -901,7 +913,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
             ),
             const SizedBox(height: 8),
             ..._mensajesCarritoPredefinidos.map((m) => ListTile(
-                  leading: Icon(m['icon'] as IconData, color: const Color(0xFF1B5E20)),
+                  leading: Icon(m['icon'] as IconData, color: const Color(0xFF2C5545)),
                   title: Text(m['label'] as String),
                   onTap: () => Navigator.pop(context, m['label'] as String),
                 )),
@@ -1486,6 +1498,11 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         if (mounted) setState(() => _isLoadingLocation = false);
       });
     }
+    // ✨ FIX Apple Watch: empujar el hoyo nuevo de INMEDIATO al reloj (y a la
+    // Live Activity), sin esperar el throttle de 3s ni el próximo fix del GPS.
+    // Antes, al cambiar de hoyo el reloj se quedaba pegado en el hoyo anterior
+    // (típicamente el 1) porque el update salía throttled.
+    _actualizarLiveActivity(forzarWatch: true);
   }
 
   // ✨ INYECTADO: obtiene el registro de golpes del hoyo actual para un
@@ -1530,6 +1547,81 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
         );
   }
 
+  // ✨ Barra vertical de golpes por hoyo del jugador (borde izquierdo del GPS).
+  // Muestra cada hoyo con los golpes anotados (· si aún no) y resalta el hoyo
+  // actual. Se reparte el alto disponible entre los 18 hoyos para que siempre
+  // quepan, sin importar el tamaño del teléfono.
+  Widget _barraGolpes() {
+    final yo = _miJugador();
+    if (yo == null) return const SizedBox.shrink();
+    final holes = ((yo['holes'] as List?) ?? []).cast<Map>();
+    int? golpesDe(int n) {
+      final h = holes.firstWhere((e) => e['hole'] == n, orElse: () => const {});
+      final s = h['strokes'];
+      return s == null ? null : (s as num).toInt();
+    }
+    final total = widget.totalHoyos;
+    // Se muestran solo los 9 hoyos de la vuelta en la que estás (IDA 1-9,
+    // VUELTA 10-18) para que quepan cómodos; abajo, el acumulado de esos 9.
+    final bool ida = _currentHoleNumber <= 9 || total <= 9;
+    final int inicio = ida ? 1 : 10;
+    final int fin = ida ? (total < 9 ? total : 9) : total;
+
+    int acum = 0;
+    bool hayAlguno = false;
+
+    Widget fila(String izq, String der, {required Color colDer, Color? colIzq, bool bold = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 20,
+              child: Text(izq,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: colIzq ?? Colors.white60, fontSize: 12, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+            ),
+            const SizedBox(width: 8),
+            Text(der, style: TextStyle(color: colDer, fontSize: 15, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+    }
+
+    final filas = <Widget>[];
+    for (int h = inicio; h <= fin; h++) {
+      final g = golpesDe(h);
+      if (g != null) { acum += g; hayAlguno = true; }
+      final actual = h == _currentHoleNumber;
+      filas.add(fila('$h', g?.toString() ?? '·',
+          colDer: actual ? Colors.amber : Colors.white,
+          colIzq: actual ? Colors.amber : Colors.white60,
+          bold: actual));
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(ida ? 'IDA' : 'VUELTA',
+              style: const TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
+          const SizedBox(height: 4),
+          ...filas,
+          if (hayAlguno) ...[
+            Container(width: 34, height: 1, color: Colors.white24, margin: const EdgeInsets.symmetric(vertical: 4)),
+            fila('Σ', '$acum', colDer: Colors.amber, colIzq: Colors.white70),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ✨ INYECTADO: anotar golpes del jugador para el hoyo actual sin salir
   // del GPS. Misma mecánica visual que el diálogo de la tarjeta de score.
   void _mostrarDialogoGolpesGps(dynamic player, Map<String, dynamic> holeData) {
@@ -1561,7 +1653,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(player['name']?.toString() ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+              Text(player['name']?.toString() ?? '', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
               const SizedBox(height: 16),
               _gridDeResultados(par, (strokes) => guardarYCerrar(context, strokes)),
               const SizedBox(height: 4),
@@ -1609,15 +1701,15 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
           child: Container(
             width: 64, height: 56,
             decoration: BoxDecoration(
-              color: esPar ? const Color(0xFF1B5E20) : const Color(0xFF1B5E20).withValues(alpha: 0.08),
+              color: esPar ? const Color(0xFF2C5545) : const Color(0xFF2C5545).withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF1B5E20).withValues(alpha: 0.3)),
+              border: Border.all(color: const Color(0xFF2C5545).withValues(alpha: 0.3)),
             ),
             alignment: Alignment.center,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text('$strokes', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: esPar ? Colors.white : const Color(0xFF1B5E20))),
+                Text('$strokes', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: esPar ? Colors.white : const Color(0xFF2C5545))),
                 if (termino.isNotEmpty)
                   Text(termino, style: TextStyle(fontSize: 9, color: esPar ? Colors.white70 : Colors.black54)),
               ],
@@ -1646,12 +1738,12 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                 const SizedBox(width: 20),
                 Text('$currentStrokes', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)),
                 const SizedBox(width: 20),
-                IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF1B5E20)), onPressed: () => setModalState(() { currentStrokes++; })),
+                IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF2C5545)), onPressed: () => setModalState(() { currentStrokes++; })),
               ]),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white),
                   onPressed: () => guardar(context, currentStrokes),
                   child: const Text('GUARDAR'),
                 ),
@@ -1689,7 +1781,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
               padding: EdgeInsets.only(bottom: MediaQuery.of(ctx2).viewInsets.bottom),
               child: Container(
                 decoration: const BoxDecoration(
-                  color: Color(0xFFF4F1EA),
+                  color: Color(0xFFFAFAFA),
                   borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
                 ),
                 child: Column(
@@ -1703,10 +1795,10 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
                       child: Row(
                         children: [
-                          const Icon(Icons.smart_toy, color: Color(0xFF1B5E20)),
+                          const Icon(Icons.smart_toy, color: Color(0xFF2C5545)),
                           const SizedBox(width: 8),
                           const Expanded(
-                            child: Text('Árbitro Virtual', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1B5E20))),
+                            child: Text('Árbitro Virtual', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF2C5545))),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey),
@@ -1794,13 +1886,13 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(p['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                Text(confirmado ? 'Anotado' : 'Sin anotar', style: TextStyle(fontSize: 11, color: confirmado ? const Color(0xFF1B5E20) : Colors.grey)),
+                                Text(confirmado ? 'Anotado' : 'Sin anotar', style: TextStyle(fontSize: 11, color: confirmado ? const Color(0xFF2C5545) : Colors.grey)),
                               ],
                             ),
                           ),
                           IconButton(
                             icon: const Icon(Icons.remove_circle_outline),
-                            color: const Color(0xFF1B5E20),
+                            color: const Color(0xFF2C5545),
                             onPressed: golpes > 1
                                 ? () => setModalState(() { golpesPorJugador[key] = golpes - 1; tocados.add(key); })
                                 : null,
@@ -1808,7 +1900,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                           Container(
                             width: 36, height: 36,
                             decoration: BoxDecoration(
-                              color: confirmado ? const Color(0xFF1B5E20) : Colors.grey.shade400,
+                              color: confirmado ? const Color(0xFF2C5545) : Colors.grey.shade400,
                               shape: BoxShape.circle,
                             ),
                             alignment: Alignment.center,
@@ -1819,7 +1911,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                           ),
                           IconButton(
                             icon: const Icon(Icons.add_circle_outline),
-                            color: const Color(0xFF1B5E20),
+                            color: const Color(0xFF2C5545),
                             onPressed: golpes < 15
                                 ? () => setModalState(() { golpesPorJugador[key] = golpes + 1; tocados.add(key); })
                                 : null,
@@ -1833,7 +1925,7 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white),
                   onPressed: () {
                     Navigator.pop(context);
                     for (final p in _playersData!) {
@@ -2030,6 +2122,28 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
             ),
           ),
 
+          // ✨ Botón "Ver tarjeta": vuelve a la tarjeta de score (que queda
+          // debajo del GPS al entrar al partido).
+          Positioned(
+            top: topSafe + 58, left: 8,
+            child: CircleAvatar(
+              backgroundColor: Colors.black.withValues(alpha: 0.6),
+              child: IconButton(
+                icon: const Icon(Icons.assignment, color: Colors.white),
+                tooltip: 'Ver tarjeta',
+                onPressed: () => Navigator.maybePop(context),
+              ),
+            ),
+          ),
+
+          // ✨ Barra vertical de golpes por hoyo (borde izquierdo). Se adapta
+          // al alto de la pantalla para que quepan los 18 hoyos.
+          if (_miJugador() != null)
+            Positioned(
+              left: 2, top: topSafe + 112,
+              child: _barraGolpes(),
+            ),
+
           // ✨ INYECTADO: indicador compacto de progreso del hoyo — antes había
           // una franja horizontal con la ficha de cada jugador, pero con 4
           // jugadores no entraban todas las fichas cómodamente. Ahora es solo
@@ -2054,31 +2168,6 @@ class _HoleGpsScreenState extends State<HoleGpsScreen> {
                   // sigue disponible desde el botón 📝 de la columna derecha
                   // (ver btn_anotar / _mostrarListaAnotarGolpes).
                   _cajitaAnotacionIndividual(),
-                  // ✨ INYECTADO: total de golpes acumulado hasta ahora (y vs.
-                  // par), para no tener que salir del GPS y abrir la tarjeta
-                  // solo para ver cómo va el total.
-                  if (_miTotal() != null)
-                    Builder(builder: (context) {
-                      final t = _miTotal()!;
-                      final vsPar = t['vsPar']!;
-                      final vsParTexto = vsPar == 0 ? 'E' : (vsPar > 0 ? '+$vsPar' : '$vsPar');
-                      final color = vsPar > 0 ? Colors.redAccent : (vsPar < 0 ? Colors.greenAccent : Colors.white);
-                      return Container(
-                        margin: const EdgeInsets.only(top: 6),
-                        height: 30,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Total: ${t['total']} ($vsParTexto) — ${t['jugados']} hoyos',
-                          style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      );
-                    }),
                 ],
               ),
             ),

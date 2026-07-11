@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:url_launcher/url_launcher.dart';
 
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
-const _kVerde = Color(0xFF1B5E20);
-const _kFondo = Color(0xFFF4F1EA);
+const _kVerde = Color(0xFF2C5545);
+const _kFondo = Color(0xFFFAFAFA);
 
 // Directorio de contactos del club: nombres, cargos, email y teléfono de
 // personas/áreas clave, agrupados por categoría, con botones para llamar
@@ -43,9 +43,21 @@ class _DirectorioScreenState extends State<DirectorioScreen> {
     }
   }
 
-  Future<void> _llamar(String telefono) async {
-    final limpio = telefono.replaceAll(RegExp(r'[^0-9+]'), '');
-    final uri = Uri.parse('tel:$limpio');
+  // Un contacto puede traer VARIOS números en el campo telefono, separados
+  // por "/", "," o salto de línea (ej. "+503 2317-7506 / +503 6452-2142").
+  // Devuelve [{display, dial}] — display para mostrar, dial ya limpio.
+  List<Map<String, String>> _numerosDe(String telefono) {
+    return telefono
+        .split(RegExp(r'[/,;\n]'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .map((s) => {'display': s, 'dial': s.replaceAll(RegExp(r'[^0-9+]'), '')})
+        .where((m) => (m['dial'] ?? '').length >= 7)
+        .toList();
+  }
+
+  Future<void> _marcar(String dial) async {
+    final uri = Uri.parse('tel:$dial');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -53,6 +65,41 @@ class _DirectorioScreenState extends State<DirectorioScreen> {
         );
       }
     }
+  }
+
+  Future<void> _llamar(String telefono) async {
+    final nums = _numerosDe(telefono);
+    if (nums.isEmpty) return;
+    if (nums.length == 1) {
+      await _marcar(nums.first['dial']!);
+      return;
+    }
+    // Varios números → dejar elegir cuál marcar.
+    final elegido = await showModalBottomSheet<String>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('¿A qué número llamar?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            ...nums.map((n) => ListTile(
+                  leading: const Icon(Icons.call, color: _kVerde),
+                  title: Text(n['display']!),
+                  onTap: () => Navigator.pop(context, n['dial']),
+                )),
+            const Divider(height: 1),
+            ListTile(
+              title: const Text('Cancelar', textAlign: TextAlign.center),
+              onTap: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (elegido != null) await _marcar(elegido);
   }
 
   Future<void> _enviarCorreo(String email) async {

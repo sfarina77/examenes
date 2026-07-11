@@ -138,7 +138,7 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
   Color _scoreColor(int strokes, int par) {
     final diff = strokes - par;
     if (diff <= -2) return const Color(0xFFFFD700);   // Eagle+
-    if (diff == -1) return const Color(0xFF1B5E20);   // Birdie
+    if (diff == -1) return const Color(0xFF2C5545);   // Birdie
     if (diff == 0)  return Colors.black87;             // Par
     if (diff == 1)  return Colors.orange.shade700;    // Bogey
     return Colors.red.shade700;                        // Double+
@@ -158,8 +158,8 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        backgroundColor: Color(0xFFF4F1EA),
-        body: Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20))),
+        backgroundColor: Color(0xFFFAFAFA),
+        body: Center(child: CircularProgressIndicator(color: Color(0xFF2C5545))),
       );
     }
 
@@ -169,9 +169,9 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
     final savedScore = _scores[_currentHole];
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1B5E20),
+        backgroundColor: const Color(0xFF2C5545),
         foregroundColor: Colors.white,
         elevation: 0,
         title: Text(widget.userName,
@@ -195,7 +195,7 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
         children: [
           // ── RESUMEN TOTAL ──────────────────────────────────
           Container(
-            color: const Color(0xFF1B5E20),
+            color: const Color(0xFF2C5545),
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -234,8 +234,8 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
                     margin: const EdgeInsets.symmetric(horizontal: 3),
                     decoration: BoxDecoration(
                       color: active
-                          ? const Color(0xFF1B5E20)
-                          : done ? const Color(0xFF1B5E20).withValues(alpha: 0.12) : Colors.grey.shade100,
+                          ? const Color(0xFF2C5545)
+                          : done ? const Color(0xFF2C5545).withValues(alpha: 0.12) : Colors.grey.shade100,
                       borderRadius: BorderRadius.circular(8),
                       border: active ? null : Border.all(color: Colors.grey.shade300),
                     ),
@@ -245,7 +245,7 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: active ? Colors.white : done ? const Color(0xFF1B5E20) : Colors.grey.shade600,
+                          color: active ? Colors.white : done ? const Color(0xFF2C5545) : Colors.grey.shade600,
                         ),
                       ),
                     ),
@@ -272,7 +272,7 @@ class _ScoreEntryScreenState extends State<ScoreEntryScreen> {
                       children: [
                         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('HOYO $_currentHole',
-                              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
                           Text('Par $par  ·  SI $si',
                               style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
                         ]),

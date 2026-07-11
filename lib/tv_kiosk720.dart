@@ -206,7 +206,7 @@ class _TvKiosco720ScreenState extends State<TvKiosco720Screen> with SingleTicker
         children: [
           Container(
             padding: const EdgeInsets.symmetric(vertical: 8), // ✨ Reducido
-            color: const Color(0xFF1B5E20),
+            color: const Color(0xFF2C5545),
             child: const Center(child: Text('LIVE SCORES | NETO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.2))), // ✨ Texto reducido
           ),
           SizedBox(
@@ -215,14 +215,14 @@ class _TvKiosco720ScreenState extends State<TvKiosco720Screen> with SingleTicker
               controller: _tabController,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.grey.shade600,
-              indicatorColor: const Color(0xFF1B5E20),
+              indicatorColor: const Color(0xFF2C5545),
               labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold), // ✨ Letra reducida
               tabs: const [Tab(text: 'EQUIPOS'), Tab(text: 'INDIV.')],
             ),
           ),
           Expanded(
             child: _isLoadingData 
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20))) 
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545))) 
               : TabBarView(
                   controller: _tabController, 
                   children: [_buildListaEquipos(), _buildListaIndividual()]
@@ -278,7 +278,7 @@ class _TvKiosco720ScreenState extends State<TvKiosco720Screen> with SingleTicker
                               ),
                           ],
                         )
-                      : const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20))),
+                      : const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545))),
                 ),
               ),
             ),
@@ -297,7 +297,7 @@ class _TvKiosco720ScreenState extends State<TvKiosco720Screen> with SingleTicker
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            color: const Color(0xFF1B5E20),
+            color: const Color(0xFF2C5545),
             alignment: Alignment.center,
             child: const Text('SPONSORS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 9, letterSpacing: 1)),
           ),

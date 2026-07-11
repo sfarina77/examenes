@@ -13,9 +13,9 @@ class CaddieScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1B5E20),
+        backgroundColor: const Color(0xFF2C5545),
         title: const Row(
           children: [
             Icon(Icons.smart_toy, color: Colors.white),

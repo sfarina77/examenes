@@ -13,7 +13,9 @@ import 'main.dart'; // rootNavigatorKey
 class NotificationBellBadge extends StatelessWidget {
   const NotificationBellBadge({super.key});
 
-  void _abrirNotificaciones(BuildContext context) {
+  // Público y estático para poder abrir la lista de mensajes también desde el
+  // AppBar (botón de mensajes), no solo desde la campanita flotante.
+  static void abrir(BuildContext context) {
     NotificationsService.instance.refrescarAhora();
     // ⚠️ Igual que CartStatusBadge: este widget vive como hermano del
     // Navigator (ver el builder de MaterialApp en main.dart), no como
@@ -41,7 +43,7 @@ class NotificationBellBadge extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Notificaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                      const Text('Notificaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
                       if (hayNuevas)
                         TextButton(
                           onPressed: () => NotificationsService.instance.marcarTodasLeidas(),
@@ -69,7 +71,7 @@ class NotificationBellBadge extends StatelessWidget {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: ListTile(
-                            leading: Icon(Icons.notifications, color: esNuevo ? const Color(0xFF1B5E20) : Colors.grey),
+                            leading: Icon(Icons.notifications, color: esNuevo ? const Color(0xFF2C5545) : Colors.grey),
                             title: Text(n['titulo']?.toString() ?? '', style: TextStyle(fontWeight: esNuevo ? FontWeight.bold : FontWeight.normal)),
                             subtitle: Text('${n['mensaje'] ?? ''}\n$subtitulo'),
                             isThreeLine: true,
@@ -107,7 +109,7 @@ class NotificationBellBadge extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(24),
-            onTap: () => _abrirNotificaciones(context),
+            onTap: () => NotificationBellBadge.abrir(context),
             child: Container(
               width: 44,
               height: 44,

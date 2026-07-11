@@ -4,7 +4,7 @@
 // Arquitectura multi-instancia: cambia [config] y [features] para adaptar
 // la pantalla a cualquier club sin modificar el UI.
 //
-// Paleta: Verde corporativo 0xFF1B5E20 · Ámbar 0xFFFFA000 · Fondo 0xFFF4F1EA
+// Paleta: Verde corporativo 0xFF2C5545 · Ámbar 0xFFFFA000 · Fondo 0xFFFAFAFA
 // ═══════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
@@ -19,11 +19,11 @@ import 'main.dart';
 import 'mi_perfil_screen.dart';
 
 // ─── Paleta ─────────────────────────────────────────────────────────────────
-const _kVerde      = Color(0xFF1B5E20);
+const _kVerde      = Color(0xFF2C5545);
 const _kVerdeLight = Color(0xFFE8F5E9);
 const _kAmbar      = Color(0xFFFFA000);
 const _kAmbarLight = Color(0xFFFFF8E1);
-const _kFondo      = Color(0xFFF4F1EA);
+const _kFondo      = Color(0xFFFAFAFA);
 const _kShadow     = Color(0x1A000000);
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -373,7 +373,11 @@ class _ClubScreenState extends State<ClubScreen> {
           )),
         ),
       )),
-    );
+    ).then((_) {
+      // Si venimos del botón "Invitados" del submenú Club, al cerrar el modal
+      // regresamos al submenú (no dejamos "Mi Club" detrás).
+      if (widget.autoAbrir == 'invitar' && mounted) Navigator.pop(context);
+    });
   }
 
   // ════════════════════════════════════════════════════════════════════════════

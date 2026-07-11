@@ -17,8 +17,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
-const _kVerde = Color(0xFF1B5E20);
-const _kFondo = Color(0xFFF4F1EA);
+const _kVerde = Color(0xFF2C5545);
+const _kFondo = Color(0xFFFAFAFA);
 
 class MiPerfilScreen extends StatefulWidget {
   final int userId;

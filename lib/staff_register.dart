@@ -91,7 +91,7 @@ class _StaffRegisterScreenState extends State<StaffRegisterScreen> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text('Registro', style: TextStyle(color: Colors.white, fontSize: 16)),
-        backgroundColor: const Color(0xFF1B5E20),
+        backgroundColor: const Color(0xFF2C5545),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Center(
@@ -106,7 +106,7 @@ class _StaffRegisterScreenState extends State<StaffRegisterScreen> {
                 children: [
                   const Text(
                     'Crea tu acceso',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20)),
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Color(0xFF2C5545)),
                   ),
                   const Text(
                     'Completa tus datos para registrarte en TeeClub.',
@@ -197,7 +197,7 @@ class _StaffRegisterScreenState extends State<StaffRegisterScreen> {
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : _registrarJugador,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1B5E20),
+                        backgroundColor: const Color(0xFF2C5545),
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),

@@ -153,7 +153,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
         child: Wrap(
           children: [
             ListTile(
-              leading: const Icon(Icons.camera_alt, color: Color(0xFF1B5E20)),
+              leading: const Icon(Icons.camera_alt, color: Color(0xFF2C5545)),
               title: const Text('Tomar Foto de la Bola'),
               onTap: () async {
                 Navigator.pop(context);
@@ -162,7 +162,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library, color: Color(0xFF1B5E20)),
+              leading: const Icon(Icons.photo_library, color: Color(0xFF2C5545)),
               title: const Text('Elegir de Galería'),
               onTap: () async {
                 Navigator.pop(context);
@@ -182,7 +182,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
       children: [
         Expanded(
           child: _cargandoHistorial
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20)))
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545)))
               : ListView.builder(
                   controller: widget.scrollController,
                   reverse: true,
@@ -198,7 +198,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
                         padding: const EdgeInsets.all(12),
                         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
                         decoration: BoxDecoration(
-                          color: isUser ? const Color(0xFF1B5E20) : Colors.white,
+                          color: isUser ? const Color(0xFF2C5545) : Colors.white,
                           boxShadow: [if (!isUser) BoxShadow(color: Colors.grey.shade300, blurRadius: 4, offset: const Offset(0, 2))],
                           borderRadius: BorderRadius.only(
                             topLeft: const Radius.circular(16),
@@ -278,7 +278,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
                 Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.add_a_photo, color: Color(0xFF1B5E20)),
+                      icon: const Icon(Icons.add_a_photo, color: Color(0xFF2C5545)),
                       onPressed: _opcionesImagen,
                     ),
                     Expanded(
@@ -299,7 +299,7 @@ class _CaddieChatPanelState extends State<CaddieChatPanel> {
                     ),
                     const SizedBox(width: 8),
                     CircleAvatar(
-                      backgroundColor: const Color(0xFF1B5E20),
+                      backgroundColor: const Color(0xFF2C5545),
                       child: IconButton(
                         icon: const Icon(Icons.send, color: Colors.white, size: 20),
                         onPressed: () => _enviarMensaje(),

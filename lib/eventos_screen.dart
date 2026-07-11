@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'main.dart'; // TeeClubAppBar
 
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
-const _kVerde = Color(0xFF1B5E20);
+const _kVerde = Color(0xFF2C5545);
 
 // ✨ Pantalla del botón "Eventos" del menú principal. Muestra todos los
 // eventos vigentes hoy (el backend ya filtra por fecha_inicio/fecha_fin),
@@ -60,7 +60,7 @@ class _EventosScreenState extends State<EventosScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const TeeClubAppBar(titulo: 'Eventos'),
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       body: RefreshIndicator(
         onRefresh: _cargarEventos,
         child: _cargando
@@ -245,7 +245,7 @@ class _EventoDetalleScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: TeeClubAppBar(titulo: evento['titulo']?.toString() ?? 'Evento'),
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -574,7 +574,7 @@ class _EventoPlanillaScreenState extends State<_EventoPlanillaScreen> {
     final nombrePlanilla = widget.evento['nombre_planilla']?.toString() ?? 'Planilla';
     return Scaffold(
       appBar: TeeClubAppBar(titulo: nombrePlanilla),
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       body: SafeArea(
         child: Form(
           key: _formKey,

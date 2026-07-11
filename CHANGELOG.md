@@ -13,6 +13,48 @@ Antes de cada build para subir:
 
 ---
 
+## [1.0.1+15] - Raquetas, Restaurantes/Pedidos, y fixes
+
+- **Raqueta**: nueva reserva de canchas desde la app (agenda por cancha,
+  reservar 1/2 bloques con acompañantes, "Mis Reservas" con cancelar) —
+  `canchas_screen.dart`, conectado al backend de canchas.
+- **Restaurantes**: menús reales del backend + pedidos (delivery a residencia
+  o recoger). Carrito, notas por plato ("sin queso"…), y **PIN de
+  confirmación** que llega por notificación push. "Mis pedidos" con estado y
+  cancelar (solo pendiente/confirmado <5 min). Pantalla de **cocina/staff**
+  para admins (avanzar estados). `restaurantes_screen.dart`.
+- **Directorio**: fix del marcador cuando un contacto tiene dos números
+  (antes los pegaba; ahora muestra un selector).
+- Menú "Raqueta" y "Restaurantes" reconectados; se quitaron los menús
+  hardcodeados.
+
+## [1.0.1+14] - Apple Watch: mantener despierto + navegar hoyos
+
+- Companion Apple Watch: nueva `HKWorkoutSession` de golf
+  (`WorkoutKeepAliveManager.swift`) que mantiene la app del reloj despierta y
+  con pantalla activa durante la ronda, para que no se suspenda al bajar la
+  muñeca y no se pierda la sincronización con el iPhone. Requiere capability
+  HealthKit + Background Mode "Workout processing" (ver `WATCH_KEEPALIVE_SETUP.md`).
+- Reloj: botones ‹ › para navegar entre hoyos (adelante/atrás) sin anotar,
+  reusando `_cambiarHoyo` del GPS (acciones `hoyo_anterior`/`hoyo_siguiente`).
+- Fix de proyecto: `Info.plist` del target Watch movido dentro de su carpeta
+  con excepción de membresía (mismo patrón que la Live Activity) para que
+  compile.
+
+## [1.0.1+13] - Cierre de partido "Finalizado" + recordatorios de firma
+
+- Tarjeta (`ScorecardScreen` en `main.dart`): banner **"Partido finalizado"**
+  cuando la ronda se cerró o firmaron todos (usa `closed_at`/`finalizado` del
+  backend, ya no depende de llegar al hoyo 18 — cubre 9 hoyos y match play).
+- Tarjeta: botón **"Recordar"** junto a cada jugador que no firmó — manda un
+  push de recordatorio (`POST /scores/recordar-firma`). Lo puede usar
+  cualquiera del grupo.
+- Leaderboards (`live_leaderboard.dart`, `leaderboard_empresas.dart`): ahora
+  muestran **"Finalizado"** usando el flag `finalizado` del backend en lugar
+  de exigir 18 hoyos jugados.
+
+---
+
 ## [1.0.1+12] - Cumplimiento App Store + Directorio de contactos
 
 - Cumplimiento App Store: se eliminó por completo el código de apuestas

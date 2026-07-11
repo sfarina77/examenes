@@ -77,7 +77,7 @@ class _HandicapScreenState extends State<HandicapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: const TeeClubAppBar(
         titulo: 'Directorio de Handicaps',
         mostrarNotificaciones: false,
@@ -86,7 +86,7 @@ class _HandicapScreenState extends State<HandicapScreen> {
         children: [
           // --- BARRA DE BÚSQUEDA ---
           Container(
-            color: const Color(0xFF1B5E20),
+            color: const Color(0xFF2C5545),
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: TextField(
               controller: searchController,
@@ -94,7 +94,7 @@ class _HandicapScreenState extends State<HandicapScreen> {
               decoration: InputDecoration(
                 hintText: 'Buscar por nombre, apellido o GHIN...',
                 hintStyle: TextStyle(color: Colors.grey.shade600),
-                prefixIcon: const Icon(Icons.search, color: Color(0xFF1B5E20)),
+                prefixIcon: const Icon(Icons.search, color: Color(0xFF2C5545)),
                 suffixIcon: searchController.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear, color: Colors.grey),
@@ -118,7 +118,7 @@ class _HandicapScreenState extends State<HandicapScreen> {
           // --- RESULTADOS DE LA BÚSQUEDA ---
           Expanded(
             child: isLoading
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20)))
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545)))
               : errorMessage != null
                 ? Center(
                     child: Padding(
@@ -161,10 +161,10 @@ class _HandicapScreenState extends State<HandicapScreen> {
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           leading: CircleAvatar(
-                            backgroundColor: const Color(0xFF1B5E20).withValues(alpha: 0.1),
+                            backgroundColor: const Color(0xFF2C5545).withValues(alpha: 0.1),
                             child: Icon(
                               p['gender'] == 'Female' ? Icons.face_3 : Icons.face, 
-                              color: const Color(0xFF1B5E20)
+                              color: const Color(0xFF2C5545)
                             ),
                           ),
                           title: Text(
@@ -188,7 +188,7 @@ class _HandicapScreenState extends State<HandicapScreen> {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
-                                  color: tieneHandicap ? const Color(0xFF1B5E20) : Colors.orange,
+                                  color: tieneHandicap ? const Color(0xFF2C5545) : Colors.orange,
                                 ),
                               ),
                               const Text('H.I.', style: TextStyle(fontSize: 9, color: Colors.grey)),

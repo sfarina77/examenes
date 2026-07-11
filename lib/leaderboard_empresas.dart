@@ -86,10 +86,10 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
     final hora = '${_lastUpdate.hour.toString().padLeft(2, '0')}:${_lastUpdate.minute.toString().padLeft(2, '0')}';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: Navigator.canPop(context)
           ? AppBar(
-              backgroundColor: const Color(0xFF1B5E20),
+              backgroundColor: const Color(0xFF2C5545),
               foregroundColor: Colors.white,
               elevation: 0,
               title: const Text('Leaderboard', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -106,7 +106,7 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
             Container(
               width: double.infinity,
               decoration: const BoxDecoration(
-                color: Color(0xFF1B5E20),
+                color: Color(0xFF2C5545),
                 borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
               ),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -162,7 +162,7 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
             // ── LISTA ────────────────────────────────────────────
             Expanded(
               child: isLoading && individualData.isEmpty
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20)))
+                  ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545)))
                   : individualData.isEmpty
                       ? _emptyState()
                       : ListView.builder(
@@ -196,7 +196,10 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
     final int hoyos      = _toInt(p['holes_played']);
     final String? fotoUrl = p['photo_url'] as String?;
     final bool tieneScore  = gross > 0;
-    final bool terminado   = hoyos >= 18;
+    // ✨ "Finalizado" ahora viene del backend (firmó / ronda cerrada), no de
+    // llegar al hoyo 18 — así cubre 9 hoyos y match play terminado antes.
+    // Se deja el hoyos>=18 como respaldo por si el backend no manda el flag.
+    final bool terminado   = (p['finalizado'] == true) || hoyos >= 18;
     final bool esLider     = pos == 1;
 
     return Container(
@@ -249,12 +252,12 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
                       Icon(
                         terminado ? Icons.check_circle_rounded : Icons.sports_golf,
                         size: 11,
-                        color: terminado ? const Color(0xFF1B5E20) : Colors.orange,
+                        color: terminado ? const Color(0xFF2C5545) : Colors.orange,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         terminado ? 'Finalizado' : 'Hoyo $hoyos / 18',
-                        style: TextStyle(fontSize: 11, color: terminado ? const Color(0xFF1B5E20) : Colors.orange, fontWeight: FontWeight.w500),
+                        style: TextStyle(fontSize: 11, color: terminado ? const Color(0xFF2C5545) : Colors.orange, fontWeight: FontWeight.w500),
                       ),
                     ]),
                 ],
@@ -273,13 +276,13 @@ class _LeaderboardEmpresasScreenState extends State<LeaderboardEmpresasScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1B5E20).withValues(alpha: 0.09),
+                  color: const Color(0xFF2C5545).withValues(alpha: 0.09),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Center(
                   child: Text(
                     tieneScore && tieneHcp ? '$neto' : '-',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20)),
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF2C5545)),
                   ),
                 ),
               ),

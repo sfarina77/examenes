@@ -16,7 +16,7 @@ class SectionItem {
   final Color color;
   // null = todavía no tiene pantalla → se muestra en gris con "Próximamente".
   final VoidCallback? onTap;
-  const SectionItem({required this.label, required this.icon, this.color = const Color(0xFF1B5E20), this.onTap});
+  const SectionItem({required this.label, required this.icon, this.color = const Color(0xFF2C5545), this.onTap});
 }
 
 class SectionGridScreen extends StatelessWidget {
@@ -33,12 +33,14 @@ class SectionGridScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: TeeClubAppBar(titulo: titulo),
       body: GridView.count(
         crossAxisCount: 2,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+        // ✨ Mismo tamaño que los botones del home.
+        childAspectRatio: 1.25,
         padding: const EdgeInsets.all(16),
         children: items.map((it) {
           final disponible = it.onTap != null;
@@ -57,44 +59,49 @@ class _SectionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disponible = item.onTap != null;
+    // ✨ Marca El Encanto: tarjetas blancas minimalistas con ícono fino en
+    // Verde Encanto sobre chip sage. Deshabilitado → neutral arena + candado.
+    final accent = disponible ? const Color(0xFF2C5545) : const Color(0xFFB0A896);
     return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6DFD5)),
+      ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(15),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(15),
-            gradient: LinearGradient(
-              colors: disponible ? [item.color.withValues(alpha: 0.7), item.color] : [Colors.grey.shade400, Colors.grey.shade500],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: Stack(alignment: Alignment.center, children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Icon(item.icon, size: 40, color: Colors.white),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: Text(
-                    item.label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(alignment: Alignment.center, children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: disponible ? const Color(0xFFEAF1EC) : const Color(0xFFF0EEE9),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-              ],
-            ),
-            if (!disponible) const Positioned(top: 6, right: 6, child: Icon(Icons.lock_clock, size: 14, color: Colors.white)),
-          ]),
-        ),
+                child: Icon(item.icon, size: 26, color: accent),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                child: Text(
+                  item.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: disponible ? const Color(0xFF2C3A34) : Colors.grey.shade500, fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          if (!disponible) Positioned(top: 8, right: 8, child: Icon(Icons.lock_clock, size: 14, color: Colors.grey.shade400)),
+        ]),
       ),
     );
   }
@@ -119,15 +126,15 @@ void mostrarReservaMesaMulligans(BuildContext context) {
           Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
           const SizedBox(height: 14),
           const Row(children: [
-            Icon(Icons.local_bar, color: Color(0xFF1B5E20)),
+            Icon(Icons.local_bar, color: Color(0xFF2C5545)),
             SizedBox(width: 8),
-            Text('Reservar Mesa · Mulligans', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF1B5E20))),
+            Text('Reservar Mesa · Mulligans', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF2C5545))),
           ]),
           const SizedBox(height: 8),
           const Divider(),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.calendar_today, color: Color(0xFF1B5E20)),
+            leading: const Icon(Icons.calendar_today, color: Color(0xFF2C5545)),
             title: const Text('Fecha'),
             subtitle: Text('${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')}/${fecha.year}'),
             onTap: () async {
@@ -137,7 +144,7 @@ void mostrarReservaMesaMulligans(BuildContext context) {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.access_time, color: Color(0xFF1B5E20)),
+            leading: const Icon(Icons.access_time, color: Color(0xFF2C5545)),
             title: const Text('Hora'),
             subtitle: Text(hora.format(ctx)),
             onTap: () async {
@@ -147,7 +154,7 @@ void mostrarReservaMesaMulligans(BuildContext context) {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.people_outline, color: Color(0xFF1B5E20)),
+            leading: const Icon(Icons.people_outline, color: Color(0xFF2C5545)),
             title: const Text('Personas'),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: personas > 1 ? () => setStateSheet(() => personas--) : null),
@@ -160,13 +167,13 @@ void mostrarReservaMesaMulligans(BuildContext context) {
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
               onPressed: () {
                 final horaTxt = hora.format(ctx);
                 Navigator.pop(sheetCtx);
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text('Reserva enviada: $personas personas · ${fecha.day.toString().padLeft(2, '0')}/${fecha.month.toString().padLeft(2, '0')} a las $horaTxt.'),
-                  backgroundColor: const Color(0xFF1B5E20),
+                  backgroundColor: const Color(0xFF2C5545),
                 ));
               },
               child: const Text('Confirmar Reserva', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -194,22 +201,22 @@ void mostrarMenuRestauranteSimple(BuildContext context, String nombre, List<Map<
         children: [
           Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
           const SizedBox(height: 14),
-          Text(nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF1B5E20))),
+          Text(nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF2C5545))),
           const SizedBox(height: 8),
           const Divider(),
           ...menu.map((item) => ListTile(
                 dense: true,
                 title: Text(item['item']!, style: const TextStyle(fontWeight: FontWeight.w500)),
-                trailing: Text(item['precio']!, style: const TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold)),
+                trailing: Text(item['precio']!, style: const TextStyle(color: Color(0xFF2C5545), fontWeight: FontWeight.bold)),
               )),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(10)),
             child: const Row(children: [
-              Icon(Icons.info_outline, color: Color(0xFF1B5E20), size: 16),
+              Icon(Icons.info_outline, color: Color(0xFF2C5545), size: 16),
               SizedBox(width: 8),
-              Expanded(child: Text('Para ordenar, acércate al bar o llama al interno 201.', style: TextStyle(color: Color(0xFF1B5E20), fontSize: 12))),
+              Expanded(child: Text('Para ordenar, acércate al bar o llama al interno 201.', style: TextStyle(color: Color(0xFF2C5545), fontSize: 12))),
             ]),
           ),
         ],

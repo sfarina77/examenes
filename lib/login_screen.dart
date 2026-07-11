@@ -173,9 +173,9 @@ class _LoginScreenState extends State<LoginScreen> {
             child: AutofillGroup(
               child: Column(
                 children: [
-                  const Icon(Icons.sports_golf, size: 80, color: Color(0xFF1B5E20)),
+                  const Icon(Icons.sports_golf, size: 80, color: Color(0xFF2C5545)),
                   const SizedBox(height: 16),
-                  const Text('TEECLUB', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 3, color: Color(0xFF1B5E20))),
+                  const Text('TEECLUB', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 3, color: Color(0xFF2C5545))),
                   const SizedBox(height: 48),
                   
                   TextField(
@@ -208,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       )
                     ),
                     const SizedBox(height: 32),
-                    SizedBox(width: double.infinity, height: 55, child: ElevatedButton(onPressed: _isLoading ? null : _iniciarSesion, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('INICIAR SESIÓN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+                    SizedBox(width: double.infinity, height: 55, child: ElevatedButton(onPressed: _isLoading ? null : _iniciarSesion, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('INICIAR SESIÓN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
                     const SizedBox(height: 16),
                     // ✨ SIMPLIFICADO (26/jun): un solo botón claro para "olvidé mi
                     // contraseña", usando el PIN por correo que ya existe en el
@@ -216,7 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     // ver nota al usuario).
                     TextButton(
                       onPressed: () => setState(() { _isOtpMode = true; _otpSent = false; }),
-                      child: const Text('¿Olvidaste tu contraseña?\nIngresa con PIN', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold))
+                      child: const Text('¿Olvidaste tu contraseña?\nIngresa con PIN', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF2C5545), fontWeight: FontWeight.bold))
                     )
                   ]
                   else ...[
@@ -231,7 +231,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: InputDecoration(labelText: 'PIN de 6 dígitos', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))
                       ),
                       const SizedBox(height: 16),
-                      SizedBox(width: double.infinity, height: 55, child: ElevatedButton(onPressed: _isLoading ? null : _verificarPin, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('VERIFICAR Y ENTRAR', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+                      SizedBox(width: double.infinity, height: 55, child: ElevatedButton(onPressed: _isLoading ? null : _verificarPin, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('VERIFICAR Y ENTRAR', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
                     ] else ...[
                       SizedBox(width: double.infinity, height: 55, child: ElevatedButton.icon(onPressed: _isLoading ? null : _solicitarPin, icon: const Icon(Icons.send), style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[800], foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), label: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('ENVIAR PIN POR CORREO', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)))),
                     ],

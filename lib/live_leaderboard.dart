@@ -64,7 +64,7 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
     if (pos == 1) return const Color(0xFFFFD700); // Oro
     if (pos == 2) return const Color(0xFFC0C0C0); // Plata
     if (pos == 3) return const Color(0xFFCD7F32); // Bronce
-    return const Color(0xFF1B5E20);
+    return const Color(0xFF2C5545);
   }
 
   Widget _buildBadgePosicion(int pos) {
@@ -87,10 +87,10 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
     final hora = '${_lastUpdate.hour.toString().padLeft(2, '0')}:${_lastUpdate.minute.toString().padLeft(2, '0')}';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       appBar: Navigator.canPop(context)
           ? AppBar(
-              backgroundColor: const Color(0xFF1B5E20),
+              backgroundColor: const Color(0xFF2C5545),
               foregroundColor: Colors.white,
               elevation: 0,
               title: const Text('Leaderboard', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -109,7 +109,7 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
             Container(
               width: double.infinity,
               decoration: const BoxDecoration(
-                color: Color(0xFF1B5E20),
+                color: Color(0xFF2C5545),
                 borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -143,7 +143,7 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
             // ── LISTA ─────────────────────────────────────────────
             Expanded(
               child: isLoading && leaderboardData.isEmpty
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20)))
+                  ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545)))
                   : leaderboardData.isEmpty
                       ? Center(
                           child: Column(
@@ -168,7 +168,9 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                             final int gross    = (p['total_gross'] as num?)?.toInt() ?? 0;
                             final int hoyos    = (p['holes_played'] as num?)?.toInt() ?? 0;
                             final int hoyoActual = (p['current_hole'] as num?)?.toInt() ?? 1;
-                            final bool terminado = hoyos >= 18;
+                            // ✨ "Finalizado" desde el backend (firmó / ronda cerrada),
+                            // no por llegar al hoyo 18 — cubre 9 hoyos / match play.
+                            final bool terminado = (p['finalizado'] == true) || hoyos >= 18;
 
                             final String hoyoLabel = terminado
                                 ? 'Finalizado'
@@ -177,7 +179,7 @@ class _LiveLeaderboardScreenState extends State<LiveLeaderboardScreen> {
                                     : 'Hoyo $hoyoActual';
 
                             final Color hoyoColor = terminado
-                                ? const Color(0xFF1B5E20)
+                                ? const Color(0xFF2C5545)
                                 : hoyos == 0
                                     ? Colors.grey
                                     : Colors.orange;

@@ -223,19 +223,19 @@ class _TvKioscoScreenState extends State<TvKioscoScreen> with SingleTickerProvid
         children: [
           Container(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            color: const Color(0xFF1B5E20),
+            color: const Color(0xFF2C5545),
             child: const Center(child: Text('LIVE SCORES | NETO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 1.5))),
           ),
           TabBar(
             controller: _tabController,
             labelColor: Colors.white, // ✨ Pestaña seleccionada en Blanco
             unselectedLabelColor: Colors.grey.shade600,
-            indicatorColor: const Color(0xFF1B5E20),
+            indicatorColor: const Color(0xFF2C5545),
             tabs: const [Tab(text: 'EQUIPOS'), Tab(text: 'INDIV.')],
           ),
           Expanded(
             child: _isLoadingData 
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20))) 
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545))) 
               : TabBarView(
                   controller: _tabController, 
                   children: [_buildListaEquipos(), _buildListaIndividual()]
@@ -291,7 +291,7 @@ class _TvKioscoScreenState extends State<TvKioscoScreen> with SingleTickerProvid
                               ),
                           ],
                         )
-                      : const Center(child: CircularProgressIndicator(color: Color(0xFF1B5E20))),
+                      : const Center(child: CircularProgressIndicator(color: Color(0xFF2C5545))),
                 ),
               ),
             ),
@@ -309,7 +309,7 @@ class _TvKioscoScreenState extends State<TvKioscoScreen> with SingleTickerProvid
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            color: const Color(0xFF1B5E20), // ✨ Indicador "Sponsors" verde golf
+            color: const Color(0xFF2C5545), // ✨ Indicador "Sponsors" verde golf
             alignment: Alignment.center,
             child: const Text('SPONSORS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11, letterSpacing: 1)),
           ),

@@ -22,6 +22,7 @@ const Map<String, String> _kTipoLabel = {
   'sin_bateria': 'Sin Batería',
   'lesionado': 'Lesionado',
   'objeto_perdido': 'Perdí un objeto',
+  'marshall': 'Solicitar Marshall',
 };
 
 const Map<String, IconData> _kTipoIcon = {
@@ -29,6 +30,7 @@ const Map<String, IconData> _kTipoIcon = {
   'sin_bateria': Icons.battery_alert,
   'lesionado': Icons.medical_services,
   'objeto_perdido': Icons.search,
+  'marshall': Icons.sports,
 };
 
 const Map<String, Color> _kTipoColor = {
@@ -36,6 +38,7 @@ const Map<String, Color> _kTipoColor = {
   'sin_bateria': Colors.orange,
   'lesionado': Colors.redAccent,
   'objeto_perdido': Colors.deepPurple,
+  'marshall': Color(0xFF2C5545),
 };
 
 const List<String> _kSubtiposObjeto = ['Palo', 'Laser', 'Funda', 'Otra'];
@@ -115,13 +118,15 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Solicitar asistencia'),
-        content: Text('¿Confirmas que necesitas ayuda por: $label?'),
+        title: Text(tipo == 'marshall' ? 'Solicitar Marshall' : 'Solicitar asistencia'),
+        content: Text(tipo == 'marshall'
+            ? '¿Deseas que un Marshall se acerque a tu posición en la cancha?'
+            : '¿Confirmas que necesitas ayuda por: $label?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            style: ElevatedButton.styleFrom(backgroundColor: tipo == 'marshall' ? const Color(0xFF2C5545) : Colors.redAccent),
             child: const Text('Solicitar', style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -329,11 +334,11 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
           decoration: BoxDecoration(
             color: enCamino ? const Color(0xFFE8F5E9) : Colors.red.shade50,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: enCamino ? const Color(0xFF1B5E20) : Colors.redAccent, width: 1.2),
+            border: Border.all(color: enCamino ? const Color(0xFF2C5545) : Colors.redAccent, width: 1.2),
           ),
           child: Row(
             children: [
-              Icon(enCamino ? Icons.directions_run : Icons.hourglass_top, color: enCamino ? const Color(0xFF1B5E20) : Colors.redAccent),
+              Icon(enCamino ? Icons.directions_run : Icons.hourglass_top, color: enCamino ? const Color(0xFF2C5545) : Colors.redAccent),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -378,7 +383,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                     const SizedBox(width: 8),
                     ElevatedButton(
                       onPressed: _enviandoTelefono ? null : _enviarTelefono,
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20)),
+                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545)),
                       child: const Text('Enviar', style: TextStyle(color: Colors.white)),
                     ),
                   ],
@@ -400,7 +405,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
           padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
           child: Row(
             children: [
-              Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF1B5E20)),
+              Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF2C5545)),
               SizedBox(width: 8),
               Text('Mensajes del proshop', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             ],

@@ -59,7 +59,7 @@ class _TarjetasHistorialScreenState extends State<TarjetasHistorialScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const TeeClubAppBar(titulo: 'Mis Tarjetas'),
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       body: RefreshIndicator(
         onRefresh: _cargarHistorial,
         child: _cargando
@@ -113,12 +113,12 @@ class _TarjetasHistorialScreenState extends State<TarjetasHistorialScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         const Text('Progreso (puntos Stableford)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1B5E20))),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF2C5545))),
         const SizedBox(height: 12),
         _GraficaBarras(tarjetas: paraGrafica),
         const SizedBox(height: 24),
         Text('Últimas ${_tarjetas.length} tarjeta${_tarjetas.length == 1 ? '' : 's'} firmada${_tarjetas.length == 1 ? '' : 's'}',
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1B5E20))),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF2C5545))),
         const SizedBox(height: 8),
         ..._tarjetas.map((t) => _TarjetaTile(
               tarjeta: t,
@@ -209,12 +209,12 @@ class _GraficaBarras extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Text('$pts', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                  Text('$pts', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
                   const SizedBox(height: 2),
                   Container(
                     height: alturaBarra.clamp(4.0, alturaMax),
                     decoration: const BoxDecoration(
-                      color: Color(0xFF1B5E20),
+                      color: Color(0xFF2C5545),
                       borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
                     ),
                   ),
@@ -274,14 +274,14 @@ class _TarjetaTile extends StatelessWidget {
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0E5), child: Icon(Icons.history_edu, color: Color(0xFF1B5E20))),
+        leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0E5), child: Icon(Icons.history_edu, color: Color(0xFF2C5545))),
         title: Text('$fecha · $hora hrs', style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text('$curso  ·  Gross $gross  ·  Neto $net  ·  $pts pts'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              icon: Icon(Icons.download_rounded, color: tienePdf ? const Color(0xFF1B5E20) : Colors.grey.shade400),
+              icon: Icon(Icons.download_rounded, color: tienePdf ? const Color(0xFF2C5545) : Colors.grey.shade400),
               tooltip: 'Descargar PDF',
               onPressed: () => _descargarPdf(context),
             ),

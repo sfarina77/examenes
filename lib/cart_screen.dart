@@ -59,7 +59,7 @@ class _CartScreenState extends State<CartScreen> {
             const Text('¿Qué necesitas?', style: TextStyle(color: Colors.grey)),
             const SizedBox(height: 8),
             ..._mensajesPredefinidos.map((m) => ListTile(
-                  leading: Icon(m['icon'] as IconData, color: const Color(0xFF1B5E20)),
+                  leading: Icon(m['icon'] as IconData, color: const Color(0xFF2C5545)),
                   title: Text(m['label'] as String),
                   onTap: () => Navigator.pop(context, m['label'] as String),
                 )),
@@ -156,12 +156,12 @@ class _CartScreenState extends State<CartScreen> {
                 decoration: BoxDecoration(
                   color: enCamino ? const Color(0xFFE8F5E9) : Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: enCamino ? const Color(0xFF1B5E20) : Colors.amber, width: 1.2),
+                  border: Border.all(color: enCamino ? const Color(0xFF2C5545) : Colors.amber, width: 1.2),
                 ),
                 child: Row(
                   children: [
                     Icon(enCamino ? Icons.directions_car : Icons.hourglass_top,
-                        color: enCamino ? const Color(0xFF1B5E20) : Colors.amber.shade800),
+                        color: enCamino ? const Color(0xFF2C5545) : Colors.amber.shade800),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -185,7 +185,7 @@ class _CartScreenState extends State<CartScreen> {
             padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
             child: Row(
               children: [
-                Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF1B5E20)),
+                Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF2C5545)),
                 SizedBox(width: 8),
                 Text('Mensajes del carrito', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
               ],
@@ -225,7 +225,7 @@ class _CartScreenState extends State<CartScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.restaurant_menu, size: 18, color: Color(0xFF1B5E20)),
+                          const Icon(Icons.restaurant_menu, size: 18, color: Color(0xFF2C5545)),
                           const SizedBox(width: 10),
                           Expanded(child: Text(m['mensaje']?.toString() ?? '')),
                           const SizedBox(width: 8),
@@ -259,7 +259,7 @@ class _CartScreenState extends State<CartScreen> {
             );
           }
           return FloatingActionButton.extended(
-            backgroundColor: const Color(0xFF1B5E20),
+            backgroundColor: const Color(0xFF2C5545),
             foregroundColor: Colors.white,
             icon: const Icon(Icons.shopping_cart, color: Colors.white),
             label: Text(

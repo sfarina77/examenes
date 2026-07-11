@@ -27,7 +27,7 @@ class _CalculadoraSheetState extends State<_CalculadoraSheet> {
   String? _operador;
   bool _esperandoSiguiente = false;
 
-  static const _verde = Color(0xFF1B5E20);
+  static const _verde = Color(0xFF2C5545);
 
   void _presionarNumero(String n) {
     setState(() {

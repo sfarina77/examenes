@@ -33,7 +33,11 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>TeeClub necesita acceso a Face ID para iniciar sesión de forma rápida y segura.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>TeeClub necesita tu ubicación para mostrarte el mapa topográfico interactivo del campo.</string>
+	<string>TeeClub necesita tu ubicación para mostrarte el mapa topográfico interactivo del campo y las distancias al green mientras juegas.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>TeeClub necesita tu ubicación para mostrarte el mapa topográfico interactivo del campo y las distancias al green mientras juegas.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>TeeClub necesita tu ubicación para mostrarte el mapa topográfico interactivo del campo y las distancias al green mientras juegas.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>TeeClub necesita acceso a tus fotos para que puedas elegir una imagen de la posición de tu bola y consultarla con el Árbitro Virtual.</string>
 	<key>NSSupportsLiveActivities</key>

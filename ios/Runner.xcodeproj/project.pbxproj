@@ -129,6 +129,13 @@
 			);
 			target = 2F1A33992FEB0D9A00AABD4A /* TeeClubLiveActivityExtension */;
 		};
+		2FA5A11E2FF77248003D12A8 /* Exceptions for "TeeClubWatch Watch App" folder in "TeeClubWatch Watch App" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"TeeClubWatch-Watch-App-Info.plist",
+			);
+			target = 2F4A2E5A2FF77248003D12A8 /* TeeClubWatch Watch App */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -147,6 +154,7 @@
 		2F4A2E5C2FF77248003D12A8 /* TeeClubWatch Watch App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				2FA5A11E2FF77248003D12A8 /* Exceptions for "TeeClubWatch Watch App" folder in "TeeClubWatch Watch App" target */,
 			);
 			explicitFileTypes = {
 			};
@@ -872,6 +880,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_ENTITLEMENTS = "TeeClubWatch Watch App/TeeClubWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = HX7JFWBMB4;
@@ -879,7 +888,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TeeClubWatch Watch App/TeeClubWatch-Watch-App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = TeeClubWatch;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "TeeClub usa una sesión de entrenamiento para mantener la pantalla activa mientras juegas y no perder tus golpes.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "TeeClub registra la ronda como actividad de golf para mantener el reloj despierto durante el juego.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.elencanto.teeclub;
@@ -895,8 +907,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = watchos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = watchos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
@@ -920,6 +932,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_ENTITLEMENTS = "TeeClubWatch Watch App/TeeClubWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = HX7JFWBMB4;
@@ -927,7 +940,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TeeClubWatch Watch App/TeeClubWatch-Watch-App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = TeeClubWatch;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "TeeClub usa una sesión de entrenamiento para mantener la pantalla activa mientras juegas y no perder tus golpes.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "TeeClub registra la ronda como actividad de golf para mantener el reloj despierto durante el juego.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.elencanto.teeclub;
@@ -942,8 +958,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = watchos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = watchos;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -965,6 +981,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_ENTITLEMENTS = "TeeClubWatch Watch App/TeeClubWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = HX7JFWBMB4;
@@ -972,7 +989,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TeeClubWatch Watch App/TeeClubWatch-Watch-App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = TeeClubWatch;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "TeeClub usa una sesión de entrenamiento para mantener la pantalla activa mientras juegas y no perder tus golpes.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "TeeClub registra la ronda como actividad de golf para mantener el reloj despierto durante el juego.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.elencanto.teeclub;
@@ -987,8 +1007,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = watchos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = watchos;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;

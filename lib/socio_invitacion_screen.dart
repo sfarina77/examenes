@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'main.dart';
 
-const _kVerde = Color(0xFF1B5E20);
+const _kVerde = Color(0xFF2C5545);
 const _kApiBase = 'https://paragon-api-dev-626760352198.us-central1.run.app';
 
 // Pantalla de autoregistro para socios que reciben una invitación del

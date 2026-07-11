@@ -29,7 +29,8 @@ class WatchConnectivityService {
 
   final StreamController<String> _accionesController = StreamController<String>.broadcast();
 
-  /// Acciones que llegan DESDE el Watch: 'sumar', 'restar' o 'guardar'.
+  /// Acciones que llegan DESDE el Watch: 'sumar', 'restar', 'guardar',
+  /// 'hoyo_anterior' o 'hoyo_siguiente'.
   Stream<String> get acciones => _accionesController.stream;
 
   bool _listening = false;

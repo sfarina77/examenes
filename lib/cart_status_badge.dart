@@ -96,7 +96,7 @@ class CartStatusBadge extends StatelessWidget {
                 ));
               }
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545)),
             child: const Text('Ver mapa', style: TextStyle(color: Colors.white)),
           ),
         ],

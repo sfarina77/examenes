@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'dart:convert';
@@ -26,32 +27,19 @@ import 'club_screen.dart';
 import 'caddie_screen.dart';
 import 'eventos_screen.dart';
 import 'directorio_screen.dart';
+import 'mi_perfil_screen.dart';
+import 'ranking_golf_screen.dart';
 import 'tarjetas_historial_screen.dart';
 import 'cart_screen.dart';
+import 'canchas_screen.dart';
+import 'restaurantes_screen.dart';
 import 'emergency_screen.dart';
 import 'socio_register_screen.dart';
 import 'socio_invitacion_screen.dart';
 import 'secciones_menu.dart';
-
-// ── Datos de menú reutilizados en la sección "Restaurantes" del home ───────
-// (mismos platos que ya existían en club_screen.dart; se duplican aquí a
-// propósito para no acoplar esta pantalla a los widgets privados de esa
-// otra pantalla — cuando el menú venga del backend, esto se reemplaza por
-// una sola fuente de verdad).
-const List<Map<String, String>> _kMenuHoyo19 = [
-  {'item': 'Filete de res', 'precio': '\$22.00'},
-  {'item': 'Costillas BBQ', 'precio': '\$18.00'},
-  {'item': 'Ensalada César', 'precio': '\$10.00'},
-  {'item': 'Tabla de quesos', 'precio': '\$14.00'},
-  {'item': 'Cerveza artesanal', 'precio': '\$5.00'},
-];
-const List<Map<String, String>> _kMenuAnil = [
-  {'item': 'Ceviche de camarón', 'precio': '\$12.50'},
-  {'item': 'Alitas BBQ', 'precio': '\$9.00'},
-  {'item': 'Club Sandwich', 'precio': '\$8.50'},
-  {'item': 'Nachos con guacamole', 'precio': '\$7.00'},
-  {'item': 'Limonada natural', 'precio': '\$3.00'},
-];
+import 'solicitudes_eventos_screen.dart';
+import 'revista_screen.dart';
+import 'notification_bell_badge.dart';
 
 // ✨ INYECTADO: clave global del Navigator — la usan los widgets que viven
 // FUERA del árbol normal de pantallas (las insignias flotantes de
@@ -82,6 +70,17 @@ class ParagonApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 🎨 Marca El Encanto: Montserrat (cuerpo/botones/menús) + Playfair Display (títulos).
+    final montserrat = GoogleFonts.montserratTextTheme();
+    final brandText = montserrat.copyWith(
+      displayLarge: GoogleFonts.playfairDisplay(textStyle: montserrat.displayLarge, fontWeight: FontWeight.w700),
+      displayMedium: GoogleFonts.playfairDisplay(textStyle: montserrat.displayMedium, fontWeight: FontWeight.w700),
+      displaySmall: GoogleFonts.playfairDisplay(textStyle: montserrat.displaySmall, fontWeight: FontWeight.w700),
+      headlineLarge: GoogleFonts.playfairDisplay(textStyle: montserrat.headlineLarge, fontWeight: FontWeight.w700),
+      headlineMedium: GoogleFonts.playfairDisplay(textStyle: montserrat.headlineMedium, fontWeight: FontWeight.w600),
+      headlineSmall: GoogleFonts.playfairDisplay(textStyle: montserrat.headlineSmall, fontWeight: FontWeight.w600),
+      titleLarge: GoogleFonts.playfairDisplay(textStyle: montserrat.titleLarge, fontWeight: FontWeight.w600),
+    );
     return MaterialApp(
       title: 'TeeClub',
       debugShowCheckedModeBanner: false,
@@ -102,8 +101,14 @@ class ParagonApp extends StatelessWidget {
       // ya usan diálogos/snackbars/rutas y que SIEMPRE convivió bien con el
       // mapa.
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)),
-        useMaterial3: true
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2C5545),
+          primary: const Color(0xFF2C5545),      // Verde Encanto
+          secondary: const Color(0xFF2A4B7C),    // Azul Añil (acento)
+        ),
+        scaffoldBackgroundColor: const Color(0xFFFAFAFA), // Blanco Arquitectónico
+        textTheme: brandText,
+        useMaterial3: true,
       ),
       initialRoute: '/',
       routes: {
@@ -151,7 +156,7 @@ class TeeClubAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     return AppBar(
-      backgroundColor: const Color(0xFF1B5E20),
+      backgroundColor: const Color(0xFF2C5545),
       foregroundColor: Colors.white,
       elevation: 0,
       title: Row(
@@ -270,26 +275,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String get _primerNombre => widget.userName.trim().split(RegExp(r'\s+')).first;
 
   Widget _buildMenuButton(String titulo, IconData icono, Color colorPrimario, VoidCallback onTap) {
+    // ✨ Marca El Encanto: tarjeta blanca minimalista, ícono fino en color de
+    // marca sobre un chip sage, borde arena. Reemplaza el tile con gradiente.
     return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE6DFD5)),
+      ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(15),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(15),
-            gradient: LinearGradient(
-              colors: [colorPrimario.withValues(alpha: 0.7), colorPrimario],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icono, size: 44, color: Colors.white),
-              const SizedBox(height: 10),
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF1EC),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(icono, size: 26, color: colorPrimario),
+              ),
+              const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4.0),
                 child: Text(
@@ -297,7 +309,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  style: const TextStyle(color: Color(0xFF2C3A34), fontWeight: FontWeight.w600, fontSize: 13),
                 ),
               ),
             ],
@@ -311,19 +323,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TeeClubAppBar(
-        titulo: 'Hola, $_primerNombre',
+        titulo: _primerNombre,
         mostrarLogoClub: true,
         botonesExtra: [
-          IconButton(icon: const Icon(Icons.emoji_events, color: Colors.amber), tooltip: 'Leaderboard Diario', onPressed: () => Navigator.pushNamed(context, '/torneo')),
-          IconButton(icon: const Icon(Icons.exit_to_app), tooltip: 'Cerrar Sesión', onPressed: () => Navigator.pushReplacementNamed(context, '/'))
+          // ✨ Mensajes/notificaciones recibidas (punto rojo si hay sin leer).
+          // Reemplaza la copa del leaderboard; el botón de salir se movió a Club.
+          ValueListenableBuilder<bool>(
+            valueListenable: NotificationsService.instance.hayNoLeidas,
+            builder: (context, hayNoLeidas, _) => Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.notifications),
+                  tooltip: 'Mensajes',
+                  onPressed: () => NotificationBellBadge.abrir(context),
+                ),
+                if (hayNoLeidas)
+                  Positioned(
+                    right: 10, top: 12,
+                    child: Container(
+                      width: 9, height: 9,
+                      decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
-      backgroundColor: const Color(0xFFF4F1EA),
+      backgroundColor: const Color(0xFFFAFAFA),
       body: SafeArea(
         child: GridView.count(
           crossAxisCount: 2,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 14,
+          // ✨ Botones un poco más pequeños: celdas más anchas que altas.
+          childAspectRatio: 1.25,
           padding: const EdgeInsets.all(16),
           children: [
                   // ✨ Home v2: categorías en vez de 9 botones sueltos. Cada
@@ -332,19 +367,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // se construyó aparece en gris como "Próximamente".
                   // ✨ Mi Carnet primero: es el acceso más usado a diario
                   // (entrada al club), por eso va al frente del home.
-                  _buildMenuButton('Mi Carnet', Icons.badge, Colors.teal, () {
+                  _buildMenuButton('Mi Carnet', Icons.badge, const Color(0xFF2C5545), () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'carnet')));
                   }),
-                  _buildMenuButton('Eventos', Icons.event_available, Colors.purple, () {
+                  _buildMenuButton('Eventos', Icons.event_available, const Color(0xFF2A4B7C), () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => EventosScreen(userId: widget.userId, userName: widget.userName)));
                   }),
-                  _buildMenuButton('Golf', Icons.golf_course, const Color(0xFF1B5E20), () {
+                  _buildMenuButton('Golf', Icons.golf_course, const Color(0xFF2C5545), () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
                       titulo: 'Golf',
                       items: [
-                        SectionItem(label: 'Mis Reservas', icon: Icons.book_online, color: const Color(0xFF1B5E20),
+                        SectionItem(label: 'Mis Reservas', icon: Icons.book_online, color: const Color(0xFF2C5545),
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => MisReservasScreen(userId: widget.userId, userName: widget.userName)))),
-                        SectionItem(label: 'Tee Time', icon: Icons.calendar_month, color: const Color(0xFF1B5E20),
+                        SectionItem(label: 'Tee Time', icon: Icons.calendar_month, color: const Color(0xFF2C5545),
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => TeeTimesScreen(clubId: 1, clubName: 'El Encanto', userId: widget.userId)))),
                         SectionItem(label: 'Carrito', icon: Icons.restaurant_menu, color: Colors.orange,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => CartScreen(userId: widget.userId, userName: widget.userName)))),
@@ -352,8 +387,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => EmergencyScreen(userId: widget.userId, userName: widget.userName)))),
                         SectionItem(label: 'Marshall Virtual', icon: Icons.menu_book, color: Colors.teal,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const CaddieScreen()))),
-                        SectionItem(label: 'Ranking El Encanto', icon: Icons.leaderboard, color: Colors.amber.shade800,
-                          onTap: () => Navigator.pushNamed(context, '/torneo')),
+                        SectionItem(label: 'Ranking El Encanto', icon: Icons.leaderboard, color: const Color(0xFF2C5545),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const RankingGolfScreen()))),
                         SectionItem(label: 'Handicap', icon: Icons.trending_up, color: Colors.blueAccent,
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const HandicapScreen()))),
                         SectionItem(label: 'Tarjetas', icon: Icons.history_edu, color: Colors.indigo,
@@ -363,49 +398,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     )));
                   }),
-                  _buildMenuButton('Raqueta', Icons.sports_tennis, Colors.purple, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
-                      titulo: 'Raqueta',
+                  _buildMenuButton('Raquetas', Icons.sports_tennis, const Color(0xFF2A4B7C), () {
+                    Navigator.push(context, MaterialPageRoute(builder: (ctx) => SectionGridScreen(
+                      titulo: 'Raquetas',
                       items: [
-                        SectionItem(label: 'Mis Reservas', icon: Icons.book_online, color: Colors.purple),
-                        SectionItem(label: 'Reserva Cancha', icon: Icons.calendar_today, color: Colors.purple),
-                        SectionItem(label: 'Clases', icon: Icons.school, color: Colors.deepPurple),
-                        SectionItem(label: 'Ranking', icon: Icons.leaderboard, color: Colors.indigo),
+                        SectionItem(label: 'Mis Reservas', icon: Icons.book_online, color: Colors.purple,
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => MisReservasCanchasScreen(userId: widget.userId, userName: widget.userName)))),
+                        SectionItem(label: 'Reserva Cancha', icon: Icons.calendar_today, color: Colors.purple,
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ReservaCanchasScreen(userId: widget.userId, userName: widget.userName)))),
+                        const SectionItem(label: 'Clases', icon: Icons.school, color: Colors.deepPurple),
+                        const SectionItem(label: 'Ranking', icon: Icons.leaderboard, color: Colors.indigo),
                       ],
                     )));
                   }),
-                  _buildMenuButton('GYM', Icons.fitness_center, Colors.blueAccent, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
-                      titulo: 'GYM',
-                      items: [
-                        SectionItem(label: 'Reservas', icon: Icons.event_seat, color: Colors.blueAccent),
-                        SectionItem(label: 'Clases', icon: Icons.school, color: Colors.indigo),
-                        SectionItem(label: 'Máquinas', icon: Icons.fitness_center, color: Colors.blueAccent),
-                        SectionItem(label: 'Actividades', icon: Icons.directions_run, color: Colors.indigo),
-                      ],
-                    )));
-                  }),
-                  _buildMenuButton('Restaurantes', Icons.restaurant, Colors.deepOrange, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => SectionGridScreen(
+                  _buildMenuButton('Restaurantes', Icons.restaurant, const Color(0xFF2C5545), () {
+                    Navigator.push(context, MaterialPageRoute(builder: (ctx) => SectionGridScreen(
                       titulo: 'Restaurantes',
                       items: [
-                        SectionItem(label: 'Hoyo 19 (Hombres)', icon: Icons.sports_bar, color: const Color(0xFF1B5E20),
-                          onTap: () => mostrarMenuRestauranteSimple(context, 'Hoyo 19', _kMenuHoyo19)),
-                        SectionItem(label: 'Hoyo 19 (Mujeres)', icon: Icons.sports_bar, color: const Color(0xFF1B5E20),
-                          onTap: () => mostrarMenuRestauranteSimple(context, 'Hoyo 19', _kMenuHoyo19)),
-                        // ✨ Mulligans es el único restaurante con reserva de
-                        // mesa — los demás son bar/snack de paso, sin reserva.
-                        SectionItem(label: 'Mulligans', icon: Icons.local_bar, color: Colors.brown,
-                          onTap: () => mostrarReservaMesaMulligans(context)),
-                        SectionItem(label: 'El Añil', icon: Icons.pool, color: const Color(0xFF0277BD),
-                          onTap: () => mostrarMenuRestauranteSimple(context, 'El Añil', _kMenuAnil)),
-                        const SectionItem(label: 'Tennis', icon: Icons.local_cafe, color: Colors.teal),
-                        const SectionItem(label: 'Terraza', icon: Icons.deck, color: Colors.amber),
-                        const SectionItem(label: 'Especiales', icon: Icons.star, color: Colors.pink),
+                        // ✨ Menús reales del backend + pedidos (delivery/pickup).
+                        SectionItem(label: 'Menús y pedidos', icon: Icons.restaurant_menu, color: Colors.deepOrange,
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => RestaurantesListScreen(userId: widget.userId, userName: widget.userName)))),
+                        SectionItem(label: 'Mis pedidos', icon: Icons.receipt_long, color: Colors.teal,
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => MisPedidosScreen(userId: widget.userId)))),
+                        // Mulligans es el único con reserva de mesa (se conserva).
+                        SectionItem(label: 'Reservar mesa (Mulligans)', icon: Icons.local_bar, color: Colors.brown,
+                          onTap: () => mostrarReservaMesaMulligans(ctx)),
                       ],
                     )));
                   }),
-                  _buildMenuButton('Locker', Icons.checkroom, Colors.brown, () {
+                  _buildMenuButton('Locker', Icons.checkroom, const Color(0xFF8C7A6B), () {
                     Navigator.push(context, MaterialPageRoute(builder: (context) => const SectionGridScreen(
                       titulo: 'Locker',
                       items: [
@@ -417,13 +438,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     )));
                   }),
-                  // ✨ Club al final: es la sección menos usada del día a día
-                  // (perfil, invitaciones, estado de cuenta).
-                  _buildMenuButton('Club', Icons.workspace_premium, Colors.blueGrey, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName)));
+                  // ✨ Revista: newsletter del club, embebido dentro de la app (WebView).
+                  _buildMenuButton('Revista', Icons.auto_stories, const Color(0xFF2C5545), () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const RevistaScreen()));
                   }),
-                  _buildMenuButton('Contactos', Icons.contacts, Colors.indigo, () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const DirectorioScreen()));
+                  // ✨ "Cuenta" (antes "Club"): todo lo del socio — perfil y
+                  // configuración, estado de cuenta, invitados, notificaciones,
+                  // solicitud de eventos privados y contactos.
+                  _buildMenuButton('Cuenta', Icons.account_circle, const Color(0xFF2A4B7C), () {
+                    Navigator.push(context, MaterialPageRoute(builder: (ctx) => SectionGridScreen(
+                      titulo: 'Cuenta',
+                      items: [
+                        SectionItem(label: 'Perfil', icon: Icons.badge_outlined, color: const Color(0xFF2C5545),
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => MiPerfilScreen(userId: widget.userId, userName: widget.userName)))),
+                        SectionItem(label: 'Estado de cuenta', icon: Icons.account_balance_wallet_outlined, color: const Color(0xFF2C5545),
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'estado_cuenta')))),
+                        // ✨ Invitar Amigo como botón propio (reusa autoAbrir).
+                        SectionItem(label: 'Invitados', icon: Icons.person_add_alt_1, color: const Color(0xFF2A4B7C),
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ClubScreen(userId: widget.userId.toString(), userName: widget.userName, autoAbrir: 'invitar')))),
+                        SectionItem(label: 'Notificaciones', icon: Icons.notifications_none, color: const Color(0xFF2A4B7C),
+                          onTap: () => NotificationBellBadge.abrir(ctx)),
+                        SectionItem(label: 'Solicitar evento', icon: Icons.celebration, color: const Color(0xFF2C5545),
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => MisSolicitudesEventosScreen(userId: widget.userId)))),
+                        SectionItem(label: 'Contactos', icon: Icons.contacts, color: Colors.indigo,
+                          onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const DirectorioScreen()))),
+                        // ✨ Cerrar sesión (ya no en el AppBar).
+                        SectionItem(label: 'Cerrar sesión', icon: Icons.logout, color: Colors.red,
+                          onTap: () => Navigator.pushReplacementNamed(ctx, '/')),
+                      ],
+                    )));
                   }),
                 ],
         ),
@@ -561,7 +604,7 @@ void mostrarDialogoModificarGrupo({
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(isHost ? (amIPlaying ? 'Modificar Grupo' : 'Nueva Reserva') : 'Detalles de Reserva', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                    Text(isHost ? (amIPlaying ? 'Modificar Grupo' : 'Nueva Reserva') : 'Detalles de Reserva', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
                     IconButton(icon: const Icon(Icons.close, color: Colors.grey), onPressed: () => Navigator.pop(context))
                   ],
                 ),
@@ -614,7 +657,7 @@ void mostrarDialogoModificarGrupo({
                           decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(12)),
                           child: ListTile(
                             dense: true,
-                            leading: Icon(isMe ? Icons.person : Icons.check_circle, color: const Color(0xFF1B5E20)),
+                            leading: Icon(isMe ? Icons.person : Icons.check_circle, color: const Color(0xFF2C5545)),
                             title: Text(displayName, style: TextStyle(fontWeight: isMe ? FontWeight.bold : FontWeight.w500, fontSize: 15)),
                             // ✨ FIX (26/jun): confirmación antes de quitar/salir — un
                             // socio se borró su propia reserva por completo porque,
@@ -691,7 +734,7 @@ void mostrarDialogoModificarGrupo({
                           controller: searchController,
                           decoration: InputDecoration(
                             hintText: 'Buscar socio por nombre...',
-                            prefixIcon: const Icon(Icons.search, color: Color(0xFF1B5E20)),
+                            prefixIcon: const Icon(Icons.search, color: Color(0xFF2C5545)),
                             filled: true, fillColor: Colors.grey.shade100,
                             contentPadding: const EdgeInsets.symmetric(vertical: 14),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
@@ -707,11 +750,11 @@ void mostrarDialogoModificarGrupo({
                             shape: RoundedRectangleBorder(side: BorderSide(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
                             child: ListTile(
                               dense: true,
-                              leading: const CircleAvatar(backgroundColor: Color(0xFF1B5E20), radius: 16, child: Icon(Icons.person, color: Colors.white, size: 16)),
+                              leading: const CircleAvatar(backgroundColor: Color(0xFF2C5545), radius: 16, child: Icon(Icons.person, color: Colors.white, size: 16)),
                               title: Text('${member['first_name']} ${member['last_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
                               subtitle: member['handicap_index'] != null ? Text('HCP: ${member['handicap_index']}', style: const TextStyle(fontSize: 12)) : null,
                               trailing: ElevatedButton(
-                                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, minimumSize: const Size(80, 36), padding: const EdgeInsets.symmetric(horizontal: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white, minimumSize: const Size(80, 36), padding: const EdgeInsets.symmetric(horizontal: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
                                 onPressed: () => setDialogState(() {
                                   selectedPlayerIds.add(int.tryParse(member['user_id'].toString()) ?? -1);
                                   searchQuery = '';
@@ -799,7 +842,7 @@ void mostrarDialogoModificarGrupo({
                     width: double.infinity, height: 55,
                     child: ElevatedButton(
                       onPressed: isBooking ? null : () => procesarReserva(selectedPlayerIds),
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
                       child: isBooking ? const CircularProgressIndicator(color: Colors.white) : Text(amIPlaying ? 'GUARDAR CAMBIOS' : 'CONFIRMAR RESERVA (${selectedPlayerIds.length + guestsActivos + nuevosInvitados.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))
                     ),
                   ),
@@ -865,7 +908,7 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
       body: Column(
         children: [
           Container(
-            color: const Color(0xFF1B5E20), height: 80,
+            color: const Color(0xFF2C5545), height: 80,
             child: ListView.builder(
               scrollDirection: Axis.horizontal, itemCount: weekDates.length,
               itemBuilder: (context, index) {
@@ -879,9 +922,9 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center, 
                       children: [
-                        Text(DateFormat('E', 'es').format(date).toUpperCase(), style: TextStyle(color: isSelected ? const Color(0xFF1B5E20) : Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+                        Text(DateFormat('E', 'es').format(date).toUpperCase(), style: TextStyle(color: isSelected ? const Color(0xFF2C5545) : Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 4),
-                        Text('${date.day}', style: TextStyle(color: isSelected ? const Color(0xFF1B5E20) : Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                        Text('${date.day}', style: TextStyle(color: isSelected ? const Color(0xFF2C5545) : Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
@@ -941,13 +984,13 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
                                   children: [
                                     Text('$timeString hrs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor)),
                                     if (amIPlaying && !isPast)
-                                      Padding(padding: const EdgeInsets.only(left: 12), child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF1B5E20), borderRadius: BorderRadius.circular(6)), child: const Text('MI JUEGO', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))))
+                                      Padding(padding: const EdgeInsets.only(left: 12), child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF2C5545), borderRadius: BorderRadius.circular(6)), child: const Text('MI JUEGO', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))))
                                   ]
                                 ),
                                 ElevatedButton(
                                   onPressed: isPast ? null : ((availableSlots > 0 || amIPlaying) ? () => mostrarDialogoModificarGrupo(context: context, userId: widget.userId, teeTime: teeTime, timeString: timeString, amIPlaying: amIPlaying, onChanged: _refreshData) : null),
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: isPast ? Colors.grey.shade300 : ((availableSlots == 0 && !amIPlaying) ? Colors.grey : const Color(0xFF1B5E20)),
+                                    backgroundColor: isPast ? Colors.grey.shade300 : ((availableSlots == 0 && !amIPlaying) ? Colors.grey : const Color(0xFF2C5545)),
                                     foregroundColor: isPast ? Colors.grey.shade500 : Colors.white,
                                     padding: const EdgeInsets.symmetric(horizontal: 16),
                                   ),
@@ -1017,7 +1060,7 @@ class _TeeTimesScreenState extends State<TeeTimesScreen> {
     bool isSelected = selectedTee == teeName;
     return GestureDetector(
       onTap: () => setState(() => selectedTee = teeName),
-      child: Container(padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 10), decoration: BoxDecoration(color: isSelected ? const Color(0xFF1B5E20) : Colors.grey[200], borderRadius: BorderRadius.circular(20)), child: Text(teeName, style: TextStyle(color: isSelected ? Colors.white : Colors.grey[800], fontWeight: FontWeight.bold))),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 10), decoration: BoxDecoration(color: isSelected ? const Color(0xFF2C5545) : Colors.grey[200], borderRadius: BorderRadius.circular(20)), child: Text(teeName, style: TextStyle(color: isSelected ? Colors.white : Colors.grey[800], fontWeight: FontWeight.bold))),
     );
   }
 }
@@ -1073,17 +1116,73 @@ int calcularCourseHcp(double handicapIndex, String tee) {
   final slope  = (data['slope']  as int).toDouble();
   final rating = data['rating']  as double;
   final par    = (data['par']    as int).toDouble();
-  return (handicapIndex * (slope / 113) + (rating - par)).round();
+  return (handicapIndex * (slope / 113) + (rating - par)).truncate();
 }
 
 class _MisReservasScreenState extends State<MisReservasScreen> {
   bool isLoading = true;
   List<dynamic> pendingInvitations = [];
   List<dynamic> confirmedBookings = [];
-  final Map<int, bool>   _modoTorneo      = {}; // tee_time_id -> torneo?
   final Map<int, String> _teeSeleccionado = {}; // tee_time_id -> nombre del tee
+  Map<String, dynamic>? _condiciones; // condiciones de cancha publicadas por el proshop
   @override
-  void initState() { super.initState(); _fetchMyBookings(); }
+  void initState() { super.initState(); _fetchMyBookings(); _fetchCondiciones(); }
+
+  Future<void> _fetchCondiciones() async {
+    try {
+      final res = await http
+          .get(Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/club-conditions?club_id=1'))
+          .timeout(const Duration(seconds: 8));
+      final data = json.decode(res.body);
+      if (res.statusCode == 200 && data['success'] == true && mounted) {
+        setState(() => _condiciones = Map<String, dynamic>.from(data['data'] ?? {}));
+      }
+    } catch (_) {}
+  }
+
+  String _teeInfoTxt(String tee) {
+    final d = kTeesElEncanto[tee] ?? kTeesElEncanto['Blancas']!;
+    return 'Par ${d['par']} · Rating ${d['rating']} · Slope ${d['slope']}';
+  }
+
+  // Bloque compacto con las condiciones de cancha del día (proshop).
+  Widget _bloqueCondiciones() {
+    final c = _condiciones;
+    if (c == null) return const SizedBox.shrink();
+    final bandera = (c['banderas'] as num?)?.toInt() ?? 1;
+    final banderaTxt = {1: 'Banderas normales', 2: 'Banderas: precaución', 3: 'Cancha cerrada'}[bandera] ?? 'Banderas normales';
+    final banderaColor = {1: Colors.green, 2: Colors.orange, 3: Colors.red}[bandera] ?? Colors.green;
+    final greens = (c['velocidad_greens'] ?? '').toString().trim();
+    final carritos = (c['condiciones_carritos'] ?? '').toString().trim();
+    final nota = (c['nota'] ?? '').toString().trim();
+    Widget item(IconData ic, String txt, Color col) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(ic, size: 15, color: col),
+          const SizedBox(width: 4),
+          Text(txt, style: const TextStyle(fontSize: 12)),
+        ]);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: const Color(0xFFF1F5F0), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Información de la cancha', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2C5545), letterSpacing: 0.5)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 16, runSpacing: 8, children: [
+            item(Icons.flag, banderaTxt, banderaColor),
+            if (greens.isNotEmpty) item(Icons.speed, 'Greens: $greens', Colors.teal),
+            if (carritos.isNotEmpty) item(Icons.directions_car, carritos, Colors.blueGrey),
+          ]),
+          if (nota.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(nota, style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontStyle: FontStyle.italic)),
+            ),
+        ],
+      ),
+    );
+  }
   Future<void> _fetchMyBookings() async {
     setState(() => isLoading = true);
     try {
@@ -1192,7 +1291,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> {
                               children: [
                                 Text('Hola ${widget.userName}, ${invite['host_name']} te invitó a jugar el día ${invite['slots_date'].toString().substring(0,10)} a las $time hrs en ${invite['club_name']}. ¿Aceptas la invitación?', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.4)),
                                 const SizedBox(height: 16),
-                                Row(children: [Expanded(child: OutlinedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'reject'), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)), child: const Text('NO, RECHAZAR', style: TextStyle(color: Colors.red)))), const SizedBox(width: 12), Expanded(child: ElevatedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'accept'), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white), child: const Text('SÍ, ASISTIR')))])
+                                Row(children: [Expanded(child: OutlinedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'reject'), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)), child: const Text('NO, RECHAZAR', style: TextStyle(color: Colors.red)))), const SizedBox(width: 12), Expanded(child: ElevatedButton(onPressed: () => _respondToInvitation(invite['tee_time_id'], 'accept'), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white), child: const Text('SÍ, ASISTIR')))])
                               ],
                             ),
                           ),
@@ -1201,7 +1300,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  const Text('Mis Próximos Juegos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))),
+                  const Text('Mis Próximos Juegos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))),
                   const SizedBox(height: 12),
                   if (confirmedBookings.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(32.0), child: Text('No tienes juegos programados.')))
                   else ListView.builder(
@@ -1210,21 +1309,24 @@ class _MisReservasScreenState extends State<MisReservasScreen> {
                       final b = confirmedBookings[index];
                       final timeString = b['slots_time'].toString().substring(0, 5);
                       final teeTimeId = b['tee_time_id'] as int;
-                      final esTorneo = _modoTorneo[teeTimeId] ?? false;
-                      final teeActual = _teeSeleccionado[teeTimeId] ?? 'Blancas';
+                      final esTorneo = b['is_tournament'] == true;
+                      // Tee: si el proshop ya lo confirmó, se usa ese (solo lectura);
+                      // si no, el socio lo elige.
+                      final teeConfirmado = (b['confirmed_tee']?.toString().isNotEmpty == true) ? b['confirmed_tee'].toString() : null;
+                      final teeActual = teeConfirmado ?? _teeSeleccionado[teeTimeId] ?? 'Blancas';
                       return Card(
                         margin: const EdgeInsets.only(bottom: 12), elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         child: Column(
                           children: [
                             ListTile(
-                              leading: const Icon(Icons.check_circle, color: Color(0xFF1B5E20)),
+                              leading: const Icon(Icons.check_circle, color: Color(0xFF2C5545)),
                               title: Text(b['club_name']?.toString() ?? 'El Encanto', style: const TextStyle(fontWeight: FontWeight.bold)),
                               subtitle: Text('${b['slots_date'].toString().substring(0, 10)} • $timeString hrs'),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    icon: const Icon(Icons.edit_outlined, color: Color(0xFF1B5E20)),
+                                    icon: const Icon(Icons.edit_outlined, color: Color(0xFF2C5545)),
                                     tooltip: 'Modificar grupo',
                                     onPressed: () => _abrirModificarGrupo(teeTimeId, timeString),
                                   ),
@@ -1236,72 +1338,53 @@ class _MisReservasScreenState extends State<MisReservasScreen> {
                                 ],
                               ),
                             ),
-                            // ✨ RESTAURADO: información de la cancha — selector de tee
-                            // (con su color) y, debajo, par/rating/slope del tee elegido
-                            // para ese horario. Se guarda en _teeSeleccionado y viaja
-                            // a la tarjeta de score al abrirla.
+                            // ✨ Información de la cancha (condiciones publicadas por el proshop).
+                            _bloqueCondiciones(),
+                            // Tee de salida: si el proshop ya lo confirmó, solo se muestra;
+                            // si no, el socio lo elige (compacto).
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Información de la cancha — Tee de salida', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 6, runSpacing: 6,
-                                    children: kTeesElEncanto.entries.map((entry) {
-                                      final nombre = entry.key;
-                                      final data = entry.value;
-                                      final seleccionado = teeActual == nombre;
-                                      return GestureDetector(
-                                        onTap: () => setState(() => _teeSeleccionado[teeTimeId] = nombre),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                          decoration: BoxDecoration(
-                                            color: seleccionado ? const Color(0xFF1B5E20).withValues(alpha: 0.1) : Colors.transparent,
-                                            border: Border.all(color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300),
-                                            borderRadius: BorderRadius.circular(20),
-                                          ),
-                                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                            Container(width: 10, height: 10, decoration: BoxDecoration(color: data['color'] as Color, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
-                                            const SizedBox(width: 6),
-                                            Text(nombre, style: TextStyle(fontSize: 12, fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal, color: seleccionado ? const Color(0xFF1B5E20) : Colors.black87)),
-                                          ]),
-                                        ),
-                                      );
-                                    }).toList(),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Builder(builder: (_) {
-                                    final data = kTeesElEncanto[teeActual]!;
-                                    return Text('Par ${data['par']} • Rating ${data['rating']} • Slope ${data['slope']}', style: const TextStyle(fontSize: 11, color: Colors.grey));
-                                  }),
-                                ],
-                              ),
-                            ),
-                            // Toggle torneo/entrenamiento
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(esTorneo ? Icons.emoji_events : Icons.sports_golf,
-                                          size: 18, color: esTorneo ? const Color(0xFF1B5E20) : Colors.grey),
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                              child: teeConfirmado != null
+                                  ? Row(children: [
+                                      Container(width: 12, height: 12, decoration: BoxDecoration(color: (kTeesElEncanto[teeActual]?['color'] as Color?) ?? Colors.grey, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
                                       const SizedBox(width: 8),
-                                      Text(esTorneo ? 'Modo Torneo' : 'Modo Entrenamiento',
-                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                                              color: esTorneo ? const Color(0xFF1B5E20) : Colors.grey[600])),
-                                    ],
-                                  ),
-                                  Switch(
-                                    value: esTorneo,
-                                    activeThumbColor: const Color(0xFF1B5E20),
-                                    onChanged: (v) => setState(() => _modoTorneo[teeTimeId] = v),
-                                  ),
-                                ],
-                              ),
+                                      Text('Tee $teeActual', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text(_teeInfoTxt(teeActual), style: const TextStyle(fontSize: 11, color: Colors.grey))),
+                                    ])
+                                  : Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text('Elige tu tee de salida', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 6, runSpacing: 6,
+                                          children: kTeesElEncanto.entries.map((entry) {
+                                            final nombre = entry.key;
+                                            final data = entry.value;
+                                            final sel = teeActual == nombre;
+                                            return GestureDetector(
+                                              onTap: () => setState(() => _teeSeleccionado[teeTimeId] = nombre),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: sel ? const Color(0xFF2C5545).withValues(alpha: 0.1) : Colors.transparent,
+                                                  border: Border.all(color: sel ? const Color(0xFF2C5545) : Colors.grey.shade300),
+                                                  borderRadius: BorderRadius.circular(16),
+                                                ),
+                                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                                  Container(width: 9, height: 9, decoration: BoxDecoration(color: data['color'] as Color, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
+                                                  const SizedBox(width: 5),
+                                                  Text(nombre, style: TextStyle(fontSize: 11, fontWeight: sel ? FontWeight.bold : FontWeight.normal, color: sel ? const Color(0xFF2C5545) : Colors.black87)),
+                                                ]),
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(_teeInfoTxt(teeActual), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                      ],
+                                    ),
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             Padding(
@@ -1383,12 +1466,14 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   Future<Map<String, dynamic>?>? _weatherFuture;
   final Map<int, dynamic> _topografiaCancha = {};
   bool _teeConfirmacionMostrada = false; // para no mostrar el diálogo más de una vez
+  bool _gpsAutoAbierto = false; // ✨ al entrar al partido se salta una sola vez al GPS
 
   // ✨ Estado de rechazo de la tarjeta (ver POST /scores/rechazar) — si no es
   // null, alguien del grupo marcó un error y el Proshop debe corregir antes
   // de que se pueda volver a firmar.
   String? _rechazadaAt;
   String? _rechazoMotivo;
+  String? _closedAt; // ronda cerrada → partido finalizado (aunque falte firma)
 
   // ✨ LA COLA DE GOLPES PENDIENTES DE ENVÍO
   final List<Map<String, dynamic>> _golpesPendientes = [];
@@ -1424,10 +1509,60 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
             _topografiaCancha[holeNum] = hole;
           }
         });
+        _maybeAutoAbrirGps(); // ✨ por si la topografía llega después de la tarjeta
       }
     } catch (e) {
       debugPrint("Error cargando topografía: $e");
     }
+  }
+
+  // ✨ Al entrar al partido saltamos automáticamente al GPS (Opción A): la
+  // tarjeta queda cargada por detrás y el botón "Ver tarjeta" del GPS regresa
+  // a ella; desde la tarjeta, el ícono GPS de cada hoyo vuelve al mapa. Se
+  // dispara UNA sola vez, solo en ronda en vivo y cuando ya hay datos.
+  void _maybeAutoAbrirGps() {
+    if (_gpsAutoAbierto || widget.soloLectura) return;
+    if (playersData.isEmpty || _topografiaCancha.isEmpty) return;
+    _gpsAutoAbierto = true;
+
+    // Hoyo destino: primer hoyo sin anotar del usuario; si no, el 1.
+    int hole = 1;
+    dynamic yo;
+    try {
+      yo = playersData.cast<dynamic>().firstWhere(
+        (p) => (p['user_id'] as num?)?.toInt() == widget.currentUserId,
+        orElse: () => null,
+      );
+      if (yo != null) {
+        final holes = (yo['holes'] as List?) ?? [];
+        final pend = holes.cast<Map>().firstWhere(
+          (h) => h['strokes'] == null,
+          orElse: () => const {},
+        );
+        if (pend['hole'] != null) hole = (pend['hole'] as num).toInt();
+      }
+    } catch (_) {}
+
+    final holeData = _topografiaCancha[hole] ??
+        {'hole_number': hole, 'green_lat': 13.6215, 'green_lng': -89.2842};
+    final yaFirmo = yo != null && yo['signed_at'] != null;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(
+        builder: (context) => HoleGpsScreen(
+          holeNumber: hole,
+          holeData: holeData,
+          topografiaCancha: _topografiaCancha,
+          playersData: playersData,
+          totalHoyos: 18,
+          tarjetaYaFirmada: yaFirmo,
+          onGuardarGolpe: _guardarGolpeOptimista,
+          teeTimeId: widget.teeTimeId,
+          currentUserId: widget.currentUserId,
+        ),
+      ));
+    });
   }
 
 
@@ -1443,6 +1578,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
             playersData = data['data'];
             _rechazadaAt = data['rechazada_at']?.toString();
             _rechazoMotivo = data['rechazo_motivo']?.toString();
+            _closedAt = data['closed_at']?.toString();
             isLoading = false;
             // Restaurar tees: confirmed_tee (backend) tiene prioridad
             for (final p in playersData) {
@@ -1459,6 +1595,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
               }
             }
           });
+          _maybeAutoAbrirGps(); // ✨ al entrar al partido, saltar al GPS (una vez)
           // Auto-confirmar el tee que el jugador ya eligió en la pantalla anterior
           // (Mis Reservas), sin volver a preguntarlo dentro de la tarjeta.
           if (!isSilent && !_teeConfirmacionMostrada) {
@@ -1534,7 +1671,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                       decoration: BoxDecoration(
                         color: color, shape: BoxShape.circle,
                         border: Border.all(
-                          color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300,
+                          color: seleccionado ? const Color(0xFF2C5545) : Colors.grey.shade300,
                           width: seleccionado ? 3 : 1.5),
                         boxShadow: seleccionado ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)] : [],
                       ),
@@ -1542,9 +1679,9 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                     const SizedBox(height: 4),
                     Text(nombre, style: TextStyle(fontSize: 10,
                         fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal,
-                        color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                        color: seleccionado ? const Color(0xFF2C5545) : Colors.grey)),
                     Text('Hcp $hcp', style: TextStyle(fontSize: 9,
-                        color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                        color: seleccionado ? const Color(0xFF2C5545) : Colors.grey)),
                   ],
                 ),
               );
@@ -1557,7 +1694,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                 icon: const Icon(Icons.lock, size: 16),
                 label: const Text('CONFIRMAR TEE'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white,
+                  backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
@@ -1833,7 +1970,18 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
       for (final p in playersData) {
         final vta = _pdfGrossJugador(p, holes);
         final total = _pdfGrossJugador(p, allHoles);
-        final neto = total > 0 ? total - _hcpParaJugador(p) : 0;
+        // ✨ Neto = suma de los netos por hoyo (según stroke index) SOLO de los
+        // hoyos jugados — así en 9 hoyos solo baja los golpes que tocan en esos
+        // hoyos, no el course handicap completo de 18.
+        final ch = _hcpParaJugador(p);
+        int neto = 0;
+        for (final hh in (p['holes'] as List)) {
+          final st = hh['strokes'];
+          if (st != null) {
+            final si = (hh['stroke_index'] ?? hh['hole'] ?? 1) as int;
+            neto += _calcularNeto(st as int, ch, si);
+          }
+        }
         filas.add(pw.Row(children: [
           _pdfCelda(p['name'] ?? '', _kPdfWLabel2, bold: true),
           ...holes.map((h) {
@@ -1908,6 +2056,55 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     ));
 
     return doc;
+  }
+
+  // El partido está "finalizado" si la ronda se cerró (closed_at) o si todos
+  // los jugadores ya firmaron. No depende de llegar al hoyo 18 — cubre 9
+  // hoyos o match play terminado antes.
+  bool _partidoFinalizado() {
+    if (_closedAt != null) return true;
+    if (playersData.isEmpty) return false;
+    return playersData.every((p) => p['signed_at'] != null || p['finalizado'] == true);
+  }
+
+  // Recordatorio de firma: avisa por push a quien todavía no firmó. Cualquier
+  // jugador del grupo puede dispararlo. Si targetUserId es null, recuerda a
+  // todos los que falten.
+  Future<void> _recordarFirma({int? targetUserId, String? nombre}) async {
+    try {
+      final Map<String, dynamic> body = {
+        'tee_time_id': widget.teeTimeId,
+        'from_user_id': widget.currentUserId,
+      };
+      if (targetUserId != null) body['target_user_id'] = targetUserId;
+      final resp = await http.post(
+        Uri.parse('https://paragon-api-dev-626760352198.us-central1.run.app/scores/recordar-firma'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode(body),
+      );
+      final data = json.decode(resp.body);
+      if (!mounted) return;
+      if (resp.statusCode == 200 && data['success'] == true) {
+        final n = (data['notificados'] as num?)?.toInt() ?? 0;
+        final pend = (data['pendientes'] as List?)?.length ?? 0;
+        final msg = pend == 0
+            ? 'Ya firmaron todos. 🎉'
+            : (n > 0
+                ? (targetUserId != null
+                    ? 'Le recordamos a ${nombre ?? 'ese jugador'} que firme. 📲'
+                    : 'Recordatorio enviado a $n jugador(es). 📲')
+                : 'No se pudo avisar (el jugador no tiene notificaciones activas).');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(data['error'] ?? 'No se pudo enviar el recordatorio.')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Error de conexión al enviar el recordatorio.')));
+      }
+    }
   }
 
   Future<void> _firmarTarjeta() async {
@@ -2047,7 +2244,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Text('Firmar mi Tarjeta', textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold)),
+                style: TextStyle(color: Color(0xFF2C5545), fontWeight: FontWeight.bold)),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2062,7 +2259,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                     color: Colors.transparent,
                     borderRadius: BorderRadius.circular(8),
                     child: CheckboxListTile(
-                      activeColor: const Color(0xFF1B5E20),
+                      activeColor: const Color(0xFF2C5545),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                       title: const Text('Confirmo que mis scores son correctos y completos.',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -2078,7 +2275,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                   child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                    backgroundColor: aceptoTerminos ? const Color(0xFF1B5E20) : Colors.grey,
+                    backgroundColor: aceptoTerminos ? const Color(0xFF2C5545) : Colors.grey,
                     foregroundColor: Colors.white),
                 icon: const Icon(Icons.draw, size: 16),
                 label: const Text('FIRMAR'),
@@ -2167,13 +2364,13 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                     width: seleccionado ? 44 : 36, height: seleccionado ? 44 : 36,
                     decoration: BoxDecoration(
                       color: color, shape: BoxShape.circle,
-                      border: Border.all(color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey.shade300, width: seleccionado ? 3 : 1.5),
+                      border: Border.all(color: seleccionado ? const Color(0xFF2C5545) : Colors.grey.shade300, width: seleccionado ? 3 : 1.5),
                       boxShadow: seleccionado ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)] : [],
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(nombre, style: TextStyle(fontSize: 10, fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal, color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
-                  Text('Hcp $hcp', style: TextStyle(fontSize: 9, color: seleccionado ? const Color(0xFF1B5E20) : Colors.grey)),
+                  Text(nombre, style: TextStyle(fontSize: 10, fontWeight: seleccionado ? FontWeight.bold : FontWeight.normal, color: seleccionado ? const Color(0xFF2C5545) : Colors.grey)),
+                  Text('Hcp $hcp', style: TextStyle(fontSize: 9, color: seleccionado ? const Color(0xFF2C5545) : Colors.grey)),
                 ],
               ),
             );
@@ -2199,7 +2396,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), title: Text('Hoyo ${holeData['hole']} - Par ${holeData['par']}', textAlign: TextAlign.center),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [Text(player['name'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))), const SizedBox(height: 20), Row(mainAxisAlignment: MainAxisAlignment.center, children: [IconButton(icon: const Icon(Icons.remove_circle, size: 40, color: Colors.orange), onPressed: () => setModalState(() { if (currentStrokes > 1) currentStrokes--; })), const SizedBox(width: 20), Text('$currentStrokes', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)), const SizedBox(width: 20), IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF1B5E20)), onPressed: () => setModalState(() { currentStrokes++; }))])],
+                children: [Text(player['name'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2C5545))), const SizedBox(height: 20), Row(mainAxisAlignment: MainAxisAlignment.center, children: [IconButton(icon: const Icon(Icons.remove_circle, size: 40, color: Colors.orange), onPressed: () => setModalState(() { if (currentStrokes > 1) currentStrokes--; })), const SizedBox(width: 20), Text('$currentStrokes', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold)), const SizedBox(width: 20), IconButton(icon: const Icon(Icons.add_circle, size: 40, color: Color(0xFF2C5545)), onPressed: () => setModalState(() { currentStrokes++; }))])],
               ),
               actionsAlignment: hasScore ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
               actions: [
@@ -2216,7 +2413,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                   children: [
                     TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCELAR', style: TextStyle(color: Colors.grey))), 
                     ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1B5E20), foregroundColor: Colors.white), 
+                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2C5545), foregroundColor: Colors.white), 
                       onPressed: () { 
                         Navigator.pop(context); 
                         _guardarGolpeOptimista(player, holeData, currentStrokes); 
@@ -2274,7 +2471,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                                   onTap: () => _mostrarSelectorTeeJugador(p),
                                   onLongPress: () => _toggleSinHandicap(p),
                                   child: Column(children: [
-                                    Padding(padding: const EdgeInsets.symmetric(horizontal: 2.0), child: FittedBox(fit: BoxFit.scaleDown, child: Text(p['name'], style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1B5E20))))),
+                                    Padding(padding: const EdgeInsets.symmetric(horizontal: 2.0), child: FittedBox(fit: BoxFit.scaleDown, child: Text(p['name'], style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2C5545))))),
                                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                                       Container(width: 8, height: 8, decoration: BoxDecoration(color: kTeesElEncanto[_teeDeJugador(p)]?['color'] ?? Colors.grey, shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade400, width: 0.5))),
                                       const SizedBox(width: 3),
@@ -2287,7 +2484,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                                       ),
                                       if (confirmado) ...[
                                         const SizedBox(width: 3),
-                                        const Icon(Icons.lock, size: 9, color: Color(0xFF1B5E20)),
+                                        const Icon(Icons.lock, size: 9, color: Color(0xFF2C5545)),
                                       ],
                                     ]),
                                   ]),
@@ -2344,20 +2541,20 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                                           child: Container(
                                             margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF1B5E20).withValues(alpha: 0.10),
+                                              color: const Color(0xFF2C5545).withValues(alpha: 0.10),
                                               borderRadius: BorderRadius.circular(8),
                                             ),
                                             padding: const EdgeInsets.symmetric(vertical: 6),
                                             child: Column(
                                               mainAxisAlignment: MainAxisAlignment.center,
                                               children: [
-                                                Text('$holeNumber', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1B5E20))),
+                                                Text('$holeNumber', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF2C5545))),
                                                 const SizedBox(height: 2),
                                                 Icon(
                                                   Icons.gps_fixed,
                                                   size: 15,
                                                   color: _topografiaCancha.containsKey(holeNumber)
-                                                      ? const Color(0xFF1B5E20)
+                                                      ? const Color(0xFF2C5545)
                                                       : Colors.orange,
                                                 ),
                                               ],
@@ -2377,7 +2574,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                                             onTap: () => _mostrarDialogoGolpes(p, holeData),
                                             child: Container(
                                               alignment: Alignment.center, margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), padding: const EdgeInsets.symmetric(vertical: 4),
-                                              decoration: BoxDecoration(color: hasScore ? Colors.white : Colors.grey[100], borderRadius: BorderRadius.circular(8), border: Border.all(color: hasScore ? const Color(0xFF1B5E20) : Colors.transparent)),
+                                              decoration: BoxDecoration(color: hasScore ? Colors.white : Colors.grey[100], borderRadius: BorderRadius.circular(8), border: Border.all(color: hasScore ? const Color(0xFF2C5545) : Colors.transparent)),
                                               child: hasScore ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${holeData['strokes']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), FittedBox(fit: BoxFit.scaleDown, child: Text('N:$neto | ${pts}pts', style: const TextStyle(fontSize: 10, color: Colors.grey)))]) : const Text('-', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 16)),
                                             ),
                                           ),
@@ -2419,6 +2616,24 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // ✨ Banner "Partido finalizado" — cuando la ronda se cerró
+                    // o firmaron todos (cubre 9 hoyos / match play temprano).
+                    if (_partidoFinalizado())
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2C5545).withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF2C5545)),
+                        ),
+                        child: const Row(children: [
+                          Icon(Icons.flag_rounded, color: Color(0xFF2C5545), size: 18),
+                          SizedBox(width: 8),
+                          Text('Partido finalizado', style: TextStyle(color: Color(0xFF2C5545), fontWeight: FontWeight.bold, fontSize: 14)),
+                        ]),
+                      ),
                     // Estado de firmas de cada jugador
                     ...playersData.map((p) {
                       final signedRaw = p['signed_at'];
@@ -2431,18 +2646,34 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 3),
                           child: Row(children: [
-                            const Icon(Icons.verified, size: 13, color: Color(0xFF1B5E20)),
+                            const Icon(Icons.verified, size: 13, color: Color(0xFF2C5545)),
                             const SizedBox(width: 5),
-                            Expanded(child: Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF1B5E20), fontWeight: FontWeight.w500))),
+                            Expanded(child: Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF2C5545), fontWeight: FontWeight.w500))),
                           ]),
                         );
                       } else {
+                        final int? uid = (p['user_id'] as num?)?.toInt();
+                        final bool esYo = uid == widget.currentUserId;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 3),
                           child: Row(children: [
                             Icon(Icons.edit_outlined, size: 13, color: Colors.grey.shade400),
                             const SizedBox(width: 5),
-                            Text('$name — pendiente de firma', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                            Expanded(child: Text('$name — pendiente de firma', style: TextStyle(fontSize: 11, color: Colors.grey.shade400))),
+                            // Cualquier jugador del grupo puede recordarle a otro
+                            // que firme (no a sí mismo). Oculto en solo lectura.
+                            if (!widget.soloLectura && !esYo && uid != null)
+                              TextButton.icon(
+                                onPressed: () => _recordarFirma(targetUserId: uid, nombre: name),
+                                icon: const Icon(Icons.notifications_active_outlined, size: 14),
+                                label: const Text('Recordar', style: TextStyle(fontSize: 11)),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  foregroundColor: Colors.blue.shade700,
+                                ),
+                              ),
                           ]),
                         );
                       }
@@ -2491,9 +2722,9 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                             border: Border.all(color: Colors.green.shade300),
                           ),
                           child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(Icons.verified_user, color: Color(0xFF1B5E20), size: 18),
+                            Icon(Icons.verified_user, color: Color(0xFF2C5545), size: 18),
                             SizedBox(width: 8),
-                            Text('Tu firma está registrada', style: TextStyle(color: Color(0xFF1B5E20), fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text('Tu firma está registrada', style: TextStyle(color: Color(0xFF2C5545), fontWeight: FontWeight.bold, fontSize: 14)),
                           ]),
                         );
                       }
