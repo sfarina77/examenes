@@ -21,8 +21,19 @@
 
         /* PANTALLA 2: Quiosco Web */
         .kiosk-screen { display: none; height: 100vh; width: 100vw; flex-direction: row; }
-        .exam-container { flex: 1; height: 100%; background-color: #1e1e1e; }
-        iframe { width: 100%; height: 100%; border: none; }
+        
+        /* Contenedor principal del examen con la barra de herramientas arriba */
+        .exam-container { flex: 1; height: 100%; display: flex; flex-direction: column; background-color: #1e1e1e; }
+        
+        /* BARRA DE NAVEGACIÓN Y HERRAMIENTAS */
+        .nav-bar { height: 42px; background-color: #111827; border-bottom: 1px solid #1f2937; display: flex; align-items: center; padding: 0 10px; gap: 8px; }
+        .nav-btn { background-color: #1e293b; border: 1px solid #334155; color: #f8fafc; font-size: 12pt; padding: 5px 12px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s; }
+        .nav-btn:hover { background-color: #334155; }
+        .nav-btn:active { background-color: #2563eb; }
+        .fullscreen-btn { margin-left: auto; background-color: #0284c7; border: none; font-weight: bold; font-size: 10pt; gap: 6px; }
+        .fullscreen-btn:hover { background-color: #0369a1; }
+
+        iframe { flex: 1; width: 100%; border: none; }
         
         /* Sidebar */
         .sidebar { width: 340px; min-width: 340px; background-color: #111827; border-left: 1px solid #1f2937; display: flex; flex-direction: column; padding: 20px; }
@@ -38,7 +49,7 @@
         .calc-grid button.op { background-color: #334155; color: #38bdf8; }
         .calc-grid button.eq { background-color: #0284c7; color: white; grid-row: span 2; height: 100%; }
 
-        /* MODAL PERSONALIZADO (Evita deseenfocar la pantalla) */
+        /* MODAL PERSONALIZADO */
         .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 9999; justify-content: center; align-items: center; }
         .modal-card { background-color: #1e293b; border: 2px solid #3b82f6; border-radius: 12px; padding: 25px; max-width: 480px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
         .modal-title { font-size: 16pt; font-weight: bold; color: #f8fafc; margin-bottom: 15px; }
@@ -69,8 +80,17 @@
     <!-- PANTALLA DEL EXAMEN -->
     <div id="kioskView" class="kiosk-screen">
         <div class="exam-container">
+            <!-- BARRA DE BOTONES NAVEGACIÓN Y FULLSCREEN -->
+            <div class="nav-bar">
+                <button class="nav-btn" onclick="goBack()" title="Atrás">◀</button>
+                <button class="nav-btn" onclick="goForward()" title="Adelante">▶</button>
+                <button class="nav-btn" onclick="reloadIframe()" title="Recargar">🔄</button>
+                <button class="nav-btn fullscreen-btn" onclick="toggleFullScreen()" title="Pantalla Completa">⛶ Pantalla Completa</button>
+            </div>
+            
             <iframe id="examIframe" src=""></iframe>
         </div>
+        
         <div class="sidebar">
             <div id="examName" class="info-title">Evaluación</div>
             <div class="info-status">🛡️ Monitoreo de Seguridad Activo</div>
@@ -169,12 +189,14 @@
                         
                         examenEnCurso = true;
 
-                        // MOSTRAR INSTRUCCIÓN INICIAL EN MODAL
+                        // Intentar poner en Pantalla Completa automáticamente al entrar
+                        solicitarPantallaCompleta();
+
+                        // INSTRUCCIÓN INICIAL EN MODAL
                         mostrarModal(
                             "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
                             "ℹ️ INSTRUCCIÓN IMPORTANTE",
                             function() {
-                                // Al dar aceptar, se activa la vigilancia real
                                 setTimeout(() => { seguridadActiva = true; }, 300);
                             }
                         );
@@ -189,7 +211,52 @@
         }
 
         // =========================================================================
-        // CONTROL DE MODAL HTML (SIN DUPLICAR EVENTOS DE FOCO)
+        // FUNCIONES DE NAVEGACIÓN DEL IFRAME Y PANTALLA COMPLETA
+        // =========================================================================
+        function goBack() {
+            try {
+                document.getElementById('examIframe').contentWindow.history.back();
+            } catch(e) {
+                console.log("Navegación restringida por política de origen.");
+            }
+        }
+
+        function goForward() {
+            try {
+                document.getElementById('examIframe').contentWindow.history.forward();
+            } catch(e) {
+                console.log("Navegación restringida por política de origen.");
+            }
+        }
+
+        function reloadIframe() {
+            const iframe = document.getElementById('examIframe');
+            iframe.src = iframe.src;
+        }
+
+        function solicitarPantallaCompleta() {
+            const elem = document.documentElement;
+            if (elem.requestFullscreen) {
+                elem.requestFullscreen().catch(err => console.log("Permiso de fullscreen denegado por el usuario."));
+            } else if (elem.webkitRequestFullscreen) { /* Safari */
+                elem.webkitRequestFullscreen();
+            } else if (elem.msRequestFullscreen) { /* IE11 */
+                elem.msRequestFullscreen();
+            }
+        }
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                solicitarPantallaCompleta();
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // =========================================================================
+        // CONTROL DE MODAL HTML Y SEGURIDAD (5 INTENTOS)
         // =========================================================================
         let funcionAlCerrar = null;
 
@@ -203,7 +270,6 @@
 
         function cerrarModal() {
             document.getElementById('alertModal').style.display = 'none';
-            // Pequeña pausa antes de rearmar la detección
             setTimeout(() => {
                 modalAbierto = false;
                 if (funcionAlCerrar) {
@@ -213,9 +279,6 @@
             }, 500);
         }
 
-        // =========================================================================
-        // REGISTRO DE FALTAS (ESQUEMA HASTA 5 INTENTOS)
-        // =========================================================================
         function registrarFalta(motivo) {
             if (!examenEnCurso || !seguridadActiva || modalAbierto) return;
 
@@ -227,7 +290,7 @@
                     `⚠️ ADVERTENCIA (${intentosEvasion}/5)`
                 );
             } else {
-                // AL 5° INTENTO SE ANULA LA EVALUACIÓN
+                // AL 5° INTENTO SE DESACTIVA LA EVALUACIÓN
                 examenEnCurso = false;
                 seguridadActiva = false;
                 document.getElementById('examIframe').src = "about:blank"; 
@@ -256,7 +319,7 @@
             if (e.key === 'Enter') validarExamen();
         });
 
-        // CALCULADORA
+        // CALCULADORA CIENTÍFICA
         const display = document.getElementById('display');
         let expression = "";
 
