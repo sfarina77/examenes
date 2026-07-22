@@ -6,9 +6,9 @@
     <title>Sistema de Evaluación Seguro</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: #0f172a; color: #f8fafc; height: 100vh; overflow-x: hidden; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: #0f172a; color: #f8fafc; height: 100vh; overflow: hidden; user-select: none; }
         
-        /* PANTALLA 1: Selector de Examen */
+        /* PANTALLA 1: Login */
         .login-screen { display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; padding: 20px; }
         .login-card { text-align: center; max-width: 450px; }
         .title { font-size: 24pt; font-weight: bold; margin-bottom: 8px; color: #f8fafc; }
@@ -19,34 +19,38 @@
         .btn-start:hover { background-color: #1d4ed8; }
         .error-msg { color: #ef4444; font-size: 10pt; margin-top: 10px; font-weight: 500; min-height: 18px; }
 
-        /* PANTALLA 2: Entorno Quiosco Dividido */
+        /* PANTALLA 2: Quiosco Web */
         .kiosk-screen { display: none; height: 100vh; width: 100vw; flex-direction: row; }
         .exam-container { flex: 1; height: 100%; background-color: #1e1e1e; }
         iframe { width: 100%; height: 100%; border: none; }
         
-        /* Sidebar Derecho */
+        /* Sidebar */
         .sidebar { width: 340px; min-width: 340px; background-color: #111827; border-left: 1px solid #1f2937; display: flex; flex-direction: column; padding: 20px; }
         .info-title { font-size: 13pt; font-weight: bold; color: #f8fafc; }
-        .info-status { font-size: 10pt; color: #94a3b8; margin-top: 4px; }
+        .info-status { font-size: 10pt; color: #38bdf8; margin-top: 4px; }
         .divider { height: 1px; background-color: #1f2937; margin: 15px 0; }
 
         /* Calculadora */
         .calc-title { font-size: 8pt; font-weight: bold; color: #94a3b8; letter-spacing: 1px; margin-bottom: 10px; }
         .calc-display { width: 100%; background-color: #0f172a; color: #38bdf8; border: 1px solid #334155; border-radius: 6px; padding: 12px; font-size: 20px; text-align: right; font-family: monospace; margin-bottom: 10px; outline: none; }
         .calc-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
-        .calc-grid button { background-color: #1e293b; color: white; border: 1px solid #334155; border-radius: 6px; padding: 12px 0; font-size: 13px; font-weight: bold; cursor: pointer; user-select: none; }
-        .calc-grid button:active { background-color: #334155; }
+        .calc-grid button { background-color: #1e293b; color: white; border: 1px solid #334155; border-radius: 6px; padding: 12px 0; font-size: 13px; font-weight: bold; cursor: pointer; }
         .calc-grid button.op { background-color: #334155; color: #38bdf8; }
         .calc-grid button.eq { background-color: #0284c7; color: white; grid-row: span 2; height: 100%; }
+
+        /* Banner de Bloqueo por Anulación */
+        .blocked-screen { display: none; flex-direction: column; justify-content: center; align-items: center; height: 100vh; background-color: #7f1d1d; color: white; text-align: center; padding: 20px; }
+        .blocked-screen h1 { font-size: 28pt; margin-bottom: 15px; }
+        .blocked-screen p { font-size: 14pt; max-width: 600px; color: #fecaca; }
     </style>
 </head>
 <body>
 
-    <!-- PANTALLA DE INGRESO -->
+    <!-- PANTALLA DE ACCESO -->
     <div id="loginView" class="login-screen">
         <div class="login-card">
             <div class="title">SISTEMA DE EVALUACIÓN SEGURO</div>
-            <div class="subtitle">Introduce el código de la prueba asignado por tu docente para validar el acceso.</div>
+            <div class="subtitle">Introduce el código de la prueba asignado por tu docente.</div>
             <input type="text" id="examCode" class="code-input" placeholder="CÓDIGO DEL EXAMEN" autocomplete="off">
             <br>
             <button class="btn-start" onclick="validarExamen()">Iniciar Evaluación</button>
@@ -54,14 +58,14 @@
         </div>
     </div>
 
-    <!-- PANTALLA QUIOSCO / EXAMEN -->
+    <!-- PANTALLA DEL EXAMEN -->
     <div id="kioskView" class="kiosk-screen">
         <div class="exam-container">
             <iframe id="examIframe" src=""></iframe>
         </div>
         <div class="sidebar">
             <div id="examName" class="info-title">Evaluación</div>
-            <div class="info-status">🔒 Modo Quiosco Activo</div>
+            <div class="info-status">🛡️ Monitoreo de Seguridad Activo</div>
             <div class="divider"></div>
             
             <div id="calculadoraBloque" style="display: none;">
@@ -102,8 +106,20 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE ANULACIÓN POR 3 STRIKES -->
+    <div id="blockedView" class="blocked-screen">
+        <h1>🚨 EXAMEN ANULADO 🚨</h1>
+        <p>Has alcanzado el límite máximo de intentos de evasión (3/3) al hacer clic fuera de la evaluación o cambiar de ventana.</p>
+        <p style="margin-top: 20px; font-weight: bold; color: white;">Comunícate con tu docente o aplicador.</p>
+    </div>
+
     <script>
         const JSON_URL = "https://raw.githubusercontent.com/sfarina77/examenes/main/examenes.json";
+        
+        // VARIABLES DE SEGURIDAD
+        let examenEnCurso = false;
+        let intentosEvasion = 0;
+        let bloqueadoPorAlerta = false;
 
         function validarExamen() {
             const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
@@ -114,7 +130,7 @@
 
             fetch(JSON_URL)
                 .then(response => {
-                    if (!response.ok) throw new Error("Error al conectar con el servidor.");
+                    if (!response.ok) throw new Error("Error de conexión.");
                     return response.json();
                 })
                 .then(db => {
@@ -131,23 +147,66 @@
                             bloqueCalculadora.style.display = 'none';
                         }
                         
+                        // Ocultar login y mostrar examen
                         document.getElementById('loginView').style.display = 'none';
                         document.getElementById('kioskView').style.display = 'flex';
+                        
+                        // ACTIVAR SEGURIDAD
+                        examenEnCurso = true;
                     } else {
                         errorLog.innerText = "❌ El código de examen no existe.";
                     }
                 })
                 .catch(err => {
-                    errorLog.innerText = `❌ Error de red: No se pudo validar.`;
+                    errorLog.innerText = `❌ Error de red al validar.`;
                     console.error(err);
                 });
         }
 
+        // =========================================================================
+        // LÓGICA DE DETECCIÓN DE CLIC FUERA Y CAMBIO DE PESTAÑA (WEB)
+        // =========================================================================
+        function registrarFalta(motivo) {
+            if (!examenEnCurso || bloqueadoPorAlerta) return;
+
+            intentosEvasion++;
+            bloqueadoPorAlerta = true; // Evita disparos dobles repetidos
+
+            if (intentosEvasion >= 3) {
+                // ANULACIÓN TOTAL
+                examenEnCurso = false;
+                document.getElementById('examIframe').src = "about:blank"; // Destruir examen
+                document.getElementById('kioskView').style.display = 'none';
+                document.getElementById('blockedView').style.display = 'flex';
+            } else if (intentosEvasion === 1) {
+                alert(`⚠️ ADVERTENCIA DE SEGURIDAD (Intento 1/3)\n\nSe detectó que hiciste clic fuera de la pantalla o cambiaste de ventana.\n\nTen cuidado: Te queda 1 intento antes de la cancelación automática.`);
+                bloqueadoPorAlerta = false;
+            } else if (intentosEvasion === 2) {
+                alert(`🚨 ¡ÚLTIMA ADVERTENCIA! (Intento 2/3)\n\nHas salido o hecho clic fuera por segunda vez.\n\nSi vuelves a hacerlo (3.er intento), EL EXAMEN SE CERRARÁ Y SERÁ ANULADO AUTOMÁTICAMENTE.`);
+                bloqueadoPorAlerta = false;
+            }
+        }
+
+        // Detecta clic fuera de la página o pérdida de foco del navegador
+        window.addEventListener('blur', function() {
+            registrarFalta("Pérdida de foco / Clic fuera");
+        });
+
+        // Detecta si cambia de pestaña o minimiza el navegador
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                registrarFalta("Cambio de pestaña / Ventana minimizada");
+            }
+        });
+
+        // Tecla ENTER en la caja de texto
         document.getElementById('examCode').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') validarExamen();
         });
 
-        // CALCULADORA
+        // =========================================================================
+        // CALCULADORA CIENTÍFICA
+        // =========================================================================
         const display = document.getElementById('display');
         let expression = "";
 
