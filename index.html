@@ -164,45 +164,52 @@
         }
 
         // =========================================================================
-        // LÓGICA DE DETECCIÓN DE CLIC FUERA Y CAMBIO DE PESTAÑA (WEB)
-        // =========================================================================
-        function registrarFalta(motivo) {
-            if (!examenEnCurso || bloqueadoPorAlerta) return;
+// LÓGICA DE DETECCIÓN DE EVASIÓN CORREGIDA (SIN FALSOS POSITIVOS)
+// =========================================================================
+function registrarFalta(motivo) {
+    // Si no ha iniciado el examen o si hay una alerta abierta, no contamos falta
+    if (!examenEnCurso || bloqueadoPorAlerta) return;
 
-            intentosEvasion++;
-            bloqueadoPorAlerta = true; // Evita disparos dobles repetidos
+    intentosEvasion++;
+    bloqueadoPorAlerta = true; // Pausar detectores mientras la alerta está visible
 
-            if (intentosEvasion >= 3) {
-                // ANULACIÓN TOTAL
-                examenEnCurso = false;
-                document.getElementById('examIframe').src = "about:blank"; // Destruir examen
-                document.getElementById('kioskView').style.display = 'none';
-                document.getElementById('blockedView').style.display = 'flex';
-            } else if (intentosEvasion === 1) {
-                alert(`⚠️ ADVERTENCIA DE SEGURIDAD (Intento 1/3)\n\nSe detectó que hiciste clic fuera de la pantalla o cambiaste de ventana.\n\nTen cuidado: Te queda 1 intento antes de la cancelación automática.`);
-                bloqueadoPorAlerta = false;
-            } else if (intentosEvasion === 2) {
-                alert(`🚨 ¡ÚLTIMA ADVERTENCIA! (Intento 2/3)\n\nHas salido o hecho clic fuera por segunda vez.\n\nSi vuelves a hacerlo (3.er intento), EL EXAMEN SE CERRARÁ Y SERÁ ANULADO AUTOMÁTICAMENTE.`);
-                bloqueadoPorAlerta = false;
-            }
+    if (intentosEvasion === 1) {
+        setTimeout(() => {
+            alert(`⚠️ ADVERTENCIA DE SEGURIDAD (Intento 1/3)\n\nMotivo: ${motivo}.\n\nTe queda 1 intento antes de la anulación automática.`);
+            bloqueadoPorAlerta = false; // Reanudar detección tras cerrar alerta
+        }, 100);
+
+    } else if (intentosEvasion === 2) {
+        setTimeout(() => {
+            alert(`🚨 ¡ÚLTIMA ADVERTENCIA! (Intento 2/3)\n\nMotivo: ${motivo}.\n\nSi vuelves a salir o cambiar de ventana (3.er intento), EL EXAMEN SE CERRARÁ Y SERÁ ANULADO.`);
+            bloqueadoPorAlerta = false; // Reanudar detección tras cerrar alerta
+        }, 100);
+
+    } else if (intentosEvasion >= 3) {
+        // ANULACIÓN DEFINITIVA EN EL TERCER STRIKE
+        examenEnCurso = false;
+        document.getElementById('examIframe').src = "about:blank"; // Destruye la prueba
+        document.getElementById('kioskView').style.display = 'none';
+        document.getElementById('blockedView').style.display = 'flex';
+    }
+}
+
+// 1. Detectar si cambia de pestaña, minimiza o cambia de aplicación (Alt+Tab)
+document.addEventListener('visibilitychange', function() {
+    if (document.hidden && examenEnCurso) {
+        registrarFalta("Cambio de pestaña o ventana minimizada");
+    }
+});
+
+// 2. Detectar si hace clic fuera del navegador (perder el foco hacia el S.O.)
+window.addEventListener('blur', function() {
+    // Verificamos que el foco no se haya ido simplemente al iframe del examen
+    setTimeout(() => {
+        if (document.activeElement !== document.getElementById('examIframe') && examenEnCurso) {
+            registrarFalta("Clic fuera del navegador o cambio de aplicación");
         }
-
-        // Detecta clic fuera de la página o pérdida de foco del navegador
-        window.addEventListener('blur', function() {
-            registrarFalta("Pérdida de foco / Clic fuera");
-        });
-
-        // Detecta si cambia de pestaña o minimiza el navegador
-        document.addEventListener('visibilitychange', function() {
-            if (document.hidden) {
-                registrarFalta("Cambio de pestaña / Ventana minimizada");
-            }
-        });
-
-        // Tecla ENTER en la caja de texto
-        document.getElementById('examCode').addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') validarExamen();
-        });
+    }, 200);
+});
 
         // =========================================================================
         // CALCULADORA CIENTÍFICA
