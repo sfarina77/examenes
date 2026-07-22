@@ -38,6 +38,14 @@
         .calc-grid button.op { background-color: #334155; color: #38bdf8; }
         .calc-grid button.eq { background-color: #0284c7; color: white; grid-row: span 2; height: 100%; }
 
+        /* MODAL PERSONALIZADO (Evita deseenfocar la pantalla) */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 9999; justify-content: center; align-items: center; }
+        .modal-card { background-color: #1e293b; border: 2px solid #3b82f6; border-radius: 12px; padding: 25px; max-width: 480px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .modal-title { font-size: 16pt; font-weight: bold; color: #f8fafc; margin-bottom: 15px; }
+        .modal-body { font-size: 11pt; color: #cbd5e1; margin-bottom: 25px; line-height: 1.5; }
+        .modal-btn { background-color: #2563eb; color: white; font-weight: bold; border: none; padding: 12px 30px; border-radius: 6px; cursor: pointer; font-size: 11pt; }
+        .modal-btn:hover { background-color: #1d4ed8; }
+
         /* Banner de Bloqueo por Anulación */
         .blocked-screen { display: none; flex-direction: column; justify-content: center; align-items: center; height: 100vh; background-color: #7f1d1d; color: white; text-align: center; padding: 20px; }
         .blocked-screen h1 { font-size: 28pt; margin-bottom: 15px; }
@@ -106,150 +114,171 @@
         </div>
     </div>
 
-    <!-- PANTALLA DE ANULACIÓN POR 3 STRIKES -->
+    <!-- MODAL DE ADVERTENCIA HTML -->
+    <div id="alertModal" class="modal-overlay">
+        <div class="modal-card">
+            <div id="modalTitle" class="modal-title">⚠️ AVISO DE SEGURIDAD</div>
+            <div id="modalBody" class="modal-body">Mensaje de advertencia.</div>
+            <button class="modal-btn" onclick="cerrarModal()">Aceptar</button>
+        </div>
+    </div>
+
+    <!-- PANTALLA DE ANULACIÓN POR 5 STRIKES -->
     <div id="blockedView" class="blocked-screen">
-        <h1>🚨 EXAMEN ANULADO 🚨</h1>
-        <p>Has alcanzado el límite máximo de intentos de evasión (3/3) al hacer clic fuera de la evaluación o cambiar de ventana.</p>
+        <h1>🚨 EVALUACIÓN DESACTIVADA 🚨</h1>
+        <p>Has alcanzado el límite máximo de intentos permitidos (5/5) al hacer clic fuera o salir de la pantalla.</p>
         <p style="margin-top: 20px; font-weight: bold; color: white;">Comunícate con tu docente o aplicador.</p>
     </div>
 
     <script>
-    const JSON_URL = "https://raw.githubusercontent.com/sfarina77/examenes/main/examenes.json";
-    
-    // CONTROL DE SEGURIDAD
-    let examenEnCurso = false;
-    let seguridadActiva = false; // Se activa SOLO tras presionar Aceptar en la bienvenida
-    let intentosEvasion = 0;
-    let bloqueadoPorAlerta = false;
-
-    function validarExamen() {
-        const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
-        const errorLog = document.getElementById('errorLog');
+        const JSON_URL = "https://raw.githubusercontent.com/sfarina77/examenes/main/examenes.json";
         
-        if(!codigoInput) return;
-        errorLog.innerText = "Verificando código...";
+        let examenEnCurso = false;
+        let seguridadActiva = false;
+        let intentosEvasion = 0;
+        let modalAbierto = false;
 
-        fetch(JSON_URL)
-            .then(response => {
-                if (!response.ok) throw new Error("Error de conexión.");
-                return response.json();
-            })
-            .then(db => {
-                if (codigoInput in db) {
-                    const datosExamen = db[codigoInput];
-                    
-                    document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
-                    document.getElementById('examIframe').src = datosExamen.url;
-                    
-                    const bloqueCalculadora = document.getElementById('calculadoraBloque');
-                    if (datosExamen.permitir_calculadora === true) {
-                        bloqueCalculadora.style.display = 'block';
-                    } else {
-                        bloqueCalculadora.style.display = 'none';
-                    }
-                    
-                    // Transición de pantallas
-                    document.getElementById('loginView').style.display = 'none';
-                    document.getElementById('kioskView').style.display = 'flex';
-                    
-                    examenEnCurso = true;
+        function validarExamen() {
+            const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
+            const errorLog = document.getElementById('errorLog');
+            
+            if(!codigoInput) return;
+            errorLog.innerText = "Verificando código...";
 
-                    // AVISO INICIAL OBLIGATORIO (NO SANCIONA, SOLO INFORMA)
-                    setTimeout(() => {
-                        alert("RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN");
+            fetch(JSON_URL)
+                .then(response => {
+                    if (!response.ok) throw new Error("Error de conexión.");
+                    return response.json();
+                })
+                .then(db => {
+                    if (codigoInput in db) {
+                        const datosExamen = db[codigoInput];
                         
-                        // Una vez que presiona ACEPTAR, se activan los detectores reales
-                        setTimeout(() => {
-                            seguridadActiva = true;
-                        }, 500);
-                    }, 300);
+                        document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
+                        document.getElementById('examIframe').src = datosExamen.url;
+                        
+                        const bloqueCalculadora = document.getElementById('calculadoraBloque');
+                        if (datosExamen.permitir_calculadora === true) {
+                            bloqueCalculadora.style.display = 'block';
+                        } else {
+                            bloqueCalculadora.style.display = 'none';
+                        }
+                        
+                        document.getElementById('loginView').style.display = 'none';
+                        document.getElementById('kioskView').style.display = 'flex';
+                        
+                        examenEnCurso = true;
 
-                } else {
-                    errorLog.innerText = "❌ El código de examen no existe.";
+                        // MOSTRAR INSTRUCCIÓN INICIAL EN MODAL
+                        mostrarModal(
+                            "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
+                            "ℹ️ INSTRUCCIÓN IMPORTANTE",
+                            function() {
+                                // Al dar aceptar, se activa la vigilancia real
+                                setTimeout(() => { seguridadActiva = true; }, 300);
+                            }
+                        );
+
+                    } else {
+                        errorLog.innerText = "❌ El código de examen no existe.";
+                    }
+                })
+                .catch(err => {
+                    errorLog.innerText = `❌ Error de red al validar.`;
+                });
+        }
+
+        // =========================================================================
+        // CONTROL DE MODAL HTML (SIN DUPLICAR EVENTOS DE FOCO)
+        // =========================================================================
+        let funcionAlCerrar = null;
+
+        function mostrarModal(mensaje, titulo = "⚠️ ADVERTENCIA DE SEGURIDAD", callback = null) {
+            document.getElementById('modalTitle').innerText = titulo;
+            document.getElementById('modalBody').innerText = mensaje;
+            document.getElementById('alertModal').style.display = 'flex';
+            modalAbierto = true;
+            funcionAlCerrar = callback;
+        }
+
+        function cerrarModal() {
+            document.getElementById('alertModal').style.display = 'none';
+            // Pequeña pausa antes de rearmar la detección
+            setTimeout(() => {
+                modalAbierto = false;
+                if (funcionAlCerrar) {
+                    funcionAlCerrar();
+                    funcionAlCerrar = null;
                 }
-            })
-            .catch(err => {
-                errorLog.innerText = `❌ Error de red al validar.`;
-                console.error(err);
-            });
-    }
-
-    // =========================================================================
-    // REGISTRO DE FALTAS Y ADVERTENCIAS
-    // =========================================================================
-    function registrarFalta(motivo) {
-        // Solo actúa si la evaluación arrancó Y la seguridad ya fue activada tras el aviso
-        if (!examenEnCurso || !seguridadActiva || bloqueadoPorAlerta) return;
-
-        intentosEvasion++;
-        bloqueadoPorAlerta = true;
-
-        if (intentosEvasion === 1) {
-            setTimeout(() => {
-                alert(`⚠️ ADVERTENCIA DE SEGURIDAD (Intento 1/3)\n\nSe detectó que saliste de la pantalla o cambiaste de ventana.\n\nRecuerda: No puedes salir de la evaluación.`);
-                bloqueadoPorAlerta = false;
-            }, 100);
-
-        } else if (intentosEvasion === 2) {
-            setTimeout(() => {
-                alert(`🚨 ¡ÚLTIMA ADVERTENCIA! (Intento 2/3)\n\nHas salido por segunda vez.\n\nSi vuelves a salir (3.er intento), TU EVALUACIÓN SERÁ DESACTIVADA AUTOMÁTICAMENTE.`);
-                bloqueadoPorAlerta = false;
-            }, 100);
-
-        } else if (intentosEvasion >= 3) {
-            // BLOQUEO DEFINITIVO EN EL TERCER STRIKE
-            examenEnCurso = false;
-            seguridadActiva = false;
-            document.getElementById('examIframe').src = "about:blank"; 
-            document.getElementById('kioskView').style.display = 'none';
-            document.getElementById('blockedView').style.display = 'flex';
+            }, 500);
         }
-    }
 
-    // DETECTORES DE EVASIÓN
-    document.addEventListener('visibilitychange', function() {
-        if (document.hidden && examenEnCurso && seguridadActiva) {
-            registrarFalta("Cambio de pestaña o ventana minimizada");
+        // =========================================================================
+        // REGISTRO DE FALTAS (ESQUEMA HASTA 5 INTENTOS)
+        // =========================================================================
+        function registrarFalta(motivo) {
+            if (!examenEnCurso || !seguridadActiva || modalAbierto) return;
+
+            intentosEvasion++;
+
+            if (intentosEvasion < 5) {
+                mostrarModal(
+                    `Se detectó que saliste o hiciste clic fuera de la pantalla.\n\nIntento registrado: ${intentosEvasion} de 5.`,
+                    `⚠️ ADVERTENCIA (${intentosEvasion}/5)`
+                );
+            } else {
+                // AL 5° INTENTO SE ANULA LA EVALUACIÓN
+                examenEnCurso = false;
+                seguridadActiva = false;
+                document.getElementById('examIframe').src = "about:blank"; 
+                document.getElementById('kioskView').style.display = 'none';
+                document.getElementById('blockedView').style.display = 'flex';
+            }
         }
-    });
 
-    window.addEventListener('blur', function() {
-        setTimeout(() => {
-            // Ignorar el paso de foco natural hacia el iframe del examen
-            if (document.activeElement !== document.getElementById('examIframe') && examenEnCurso && seguridadActiva) {
-                registrarFalta("Clic fuera del navegador o cambio de ventana");
+        // DETECTORES
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden && examenEnCurso && seguridadActiva && !modalAbierto) {
+                registrarFalta("Cambio de pestaña / ventana minimizada");
             }
-        }, 300);
-    });
+        });
 
-    // TECLA ENTER
-    document.getElementById('examCode').addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') validarExamen();
-    });
+        window.addEventListener('blur', function() {
+            setTimeout(() => {
+                if (document.activeElement !== document.getElementById('examIframe') && examenEnCurso && seguridadActiva && !modalAbierto) {
+                    registrarFalta("Clic fuera / pérdida de foco");
+                }
+            }, 300);
+        });
 
-    // CALCULADORA
-    const display = document.getElementById('display');
-    let expression = "";
+        // TECLA ENTER
+        document.getElementById('examCode').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') validarExamen();
+        });
 
-    function press(val) {
-        expression += val;
-        let visual = expression
-            .replace(/Math\.sin\(/g, 'sin(').replace(/Math\.cos\(/g, 'cos(').replace(/Math\.tan\(/g, 'tan(')
-            .replace(/Math\.sqrt\(/g, '√(').replace(/Math\.log10\(/g, 'log(').replace(/Math\.log\(/g, 'ln(')
-            .replace(/Math\.PI/g, 'π').replace(/\*\*/g, '^');
-        display.value = visual;
-    }
-    function clearCalc() { expression = ""; display.value = ""; }
-    function backspace() { expression = expression.slice(0, -1); display.value = expression; }
-    function calculate() {
-        try {
-            let result = eval(expression);
-            if (result !== undefined) {
-                display.value = Number(result.toFixed(6)).toString();
-                expression = display.value;
-            }
-        } catch (e) { display.value = "Error"; expression = ""; }
-    }
-</script>
+        // CALCULADORA
+        const display = document.getElementById('display');
+        let expression = "";
+
+        function press(val) {
+            expression += val;
+            let visual = expression
+                .replace(/Math\.sin\(/g, 'sin(').replace(/Math\.cos\(/g, 'cos(').replace(/Math\.tan\(/g, 'tan(')
+                .replace(/Math\.sqrt\(/g, '√(').replace(/Math\.log10\(/g, 'log(').replace(/Math\.log\(/g, 'ln(')
+                .replace(/Math\.PI/g, 'π').replace(/\*\*/g, '^');
+            display.value = visual;
+        }
+        function clearCalc() { expression = ""; display.value = ""; }
+        function backspace() { expression = expression.slice(0, -1); display.value = expression; }
+        function calculate() {
+            try {
+                let result = eval(expression);
+                if (result !== undefined) {
+                    display.value = Number(result.toFixed(6)).toString();
+                    expression = display.value;
+                }
+            } catch (e) { display.value = "Error"; expression = ""; }
+        }
+    </script>
 </body>
 </html>
