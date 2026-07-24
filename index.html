@@ -160,58 +160,58 @@
         let modalAbierto = false;
 
         function validarExamen() {
-            const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
-            const errorLog = document.getElementById('errorLog');
-            
-            if(!codigoInput) return;
-            errorLog.innerText = "Verificando código...";
+    const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
+    const errorLog = document.getElementById('errorLog');
+    
+    if(!codigoInput) return;
+    errorLog.innerText = "Verificando código...";
 
-            fetch(JSON_URL)
-                .then(response => {
-                    if (!response.ok) throw new Error("Error de conexión.");
-                    return response.json();
-                })
-                .then(db => {
-                    if (codigoInput in db) {
-                        const datosExamen = db[codigoInput];
-                        
-                        document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
-                        document.getElementById('examIframe').src = datosExamen.url;
-                        
-                        // LÓGICA DINÁMICA DE LA BARRA LATERAL Y CALCULADORA
-                        const sidebarBlock = document.getElementById('sidebarBlock');
-                        if (datosExamen.permitir_calculadora === true) {
-                            sidebarBlock.style.display = 'flex'; // Muestra barra con calculadora
-                        } else {
-                            sidebarBlock.style.display = 'none'; // Oculta barra negra y expande examen al 100%
-                        }
-                        
-                        document.getElementById('loginView').style.display = 'none';
-                        document.getElementById('kioskView').style.display = 'flex';
-                        
-                        examenEnCurso = true;
+    fetch(JSON_URL)
+        .then(response => {
+            if (!response.ok) throw new Error("Error de conexión.");
+            return response.json();
+        })
+        .then(db => {
+            if (codigoInput in db) {
+                const datosExamen = db[codigoInput];
+                
+                document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
+                document.getElementById('examIframe').src = datosExamen.url;
+                
+                // CONTROL EXACTO DE LA BARRA LATERAL ENTERA
+                const sidebarBlock = document.getElementById('sidebarBlock');
+                
+                if (datosExamen.permitir_calculadora === true) {
+                    sidebarBlock.style.setProperty('display', 'flex', 'important'); // Muestra panel lateral con calculadora
+                } else {
+                    sidebarBlock.style.setProperty('display', 'none', 'important'); // OCULTA PANEL COMPLETO (Examen ocupa el 100%)
+                }
+                
+                document.getElementById('loginView').style.display = 'none';
+                document.getElementById('kioskView').style.display = 'flex';
+                
+                examenEnCurso = true;
 
-                        // Intentar poner en Pantalla Completa automáticamente
-                        solicitarPantallaCompleta();
+                // Intentar poner en Pantalla Completa automáticamente
+                solicitarPantallaCompleta();
 
-                        // INSTRUCCIÓN INICIAL EN MODAL
-                        mostrarModal(
-                            "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
-                            "ℹ️ INSTRUCCIÓN IMPORTANTE",
-                            function() {
-                                setTimeout(() => { seguridadActiva = true; }, 300);
-                            }
-                        );
-
-                    } else {
-                        errorLog.innerText = "❌ El código de examen no existe.";
+                // INSTRUCCIÓN INICIAL EN MODAL
+                mostrarModal(
+                    "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
+                    "ℹ️ INSTRUCCIÓN IMPORTANTE",
+                    function() {
+                        setTimeout(() => { seguridadActiva = true; }, 300);
                     }
-                })
-                .catch(err => {
-                    errorLog.innerText = `❌ Error de red al validar.`;
-                });
-        }
+                );
 
+            } else {
+                errorLog.innerText = "❌ El código de examen no existe.";
+            }
+        })
+        .catch(err => {
+            errorLog.innerText = `❌ Error de red al validar.`;
+        });
+}
         // =========================================================================
         // NAVEGACIÓN Y FULLSCREEN
         // =========================================================================
