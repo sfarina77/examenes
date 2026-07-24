@@ -22,8 +22,8 @@
         /* PANTALLA 2: Quiosco Web */
         .kiosk-screen { display: none; height: 100vh; width: 100vw; flex-direction: row; }
         
-        /* Contenedor principal del examen con la barra de herramientas arriba */
-        .exam-container { flex: 1; height: 100%; display: flex; flex-direction: column; background-color: #1e1e1e; }
+        /* Contenedor principal del examen */
+        .exam-container { flex: 1; height: 100%; display: flex; flex-direction: column; background-color: #1e1e1e; width: 100%; }
         
         /* BARRA DE NAVEGACIÓN Y HERRAMIENTAS */
         .nav-bar { height: 42px; background-color: #111827; border-bottom: 1px solid #1f2937; display: flex; align-items: center; padding: 0 10px; gap: 8px; }
@@ -35,8 +35,8 @@
 
         iframe { flex: 1; width: 100%; border: none; }
         
-        /* Sidebar */
-        .sidebar { width: 340px; min-width: 340px; background-color: #111827; border-left: 1px solid #1f2937; display: flex; flex-direction: column; padding: 20px; }
+        /* Sidebar (Oculta por defecto hasta validar examen) */
+        .sidebar { width: 340px; min-width: 340px; background-color: #111827; border-left: 1px solid #1f2937; display: none; flex-direction: column; padding: 20px; }
         .info-title { font-size: 13pt; font-weight: bold; color: #f8fafc; }
         .info-status { font-size: 10pt; color: #38bdf8; margin-top: 4px; }
         .divider { height: 1px; background-color: #1f2937; margin: 15px 0; }
@@ -91,12 +91,13 @@
             <iframe id="examIframe" src=""></iframe>
         </div>
         
-        <div class="sidebar">
+        <!-- BARRA LATERAL (Solo se muestra si la calculadora está activada) -->
+        <div id="sidebarBlock" class="sidebar">
             <div id="examName" class="info-title">Evaluación</div>
             <div class="info-status">🛡️ Monitoreo de Seguridad Activo</div>
             <div class="divider"></div>
             
-            <div id="calculadoraBloque" style="display: none;">
+            <div id="calculadoraBloque">
                 <div class="calc-title">CALCULADORA CIENTÍFICA</div>
                 <input type="text" class="calc-display" id="display" readonly value="">
                 
@@ -177,11 +178,12 @@
                         document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
                         document.getElementById('examIframe').src = datosExamen.url;
                         
-                        const bloqueCalculadora = document.getElementById('calculadoraBloque');
+                        // LÓGICA DINÁMICA DE LA BARRA LATERAL Y CALCULADORA
+                        const sidebarBlock = document.getElementById('sidebarBlock');
                         if (datosExamen.permitir_calculadora === true) {
-                            bloqueCalculadora.style.display = 'block';
+                            sidebarBlock.style.display = 'flex'; // Muestra barra con calculadora
                         } else {
-                            bloqueCalculadora.style.display = 'none';
+                            sidebarBlock.style.display = 'none'; // Oculta barra negra y expande examen al 100%
                         }
                         
                         document.getElementById('loginView').style.display = 'none';
@@ -189,7 +191,7 @@
                         
                         examenEnCurso = true;
 
-                        // Intentar poner en Pantalla Completa automáticamente al entrar
+                        // Intentar poner en Pantalla Completa automáticamente
                         solicitarPantallaCompleta();
 
                         // INSTRUCCIÓN INICIAL EN MODAL
@@ -211,7 +213,7 @@
         }
 
         // =========================================================================
-        // FUNCIONES DE NAVEGACIÓN DEL IFRAME Y PANTALLA COMPLETA
+        // NAVEGACIÓN Y FULLSCREEN
         // =========================================================================
         function goBack() {
             try {
@@ -237,10 +239,10 @@
         function solicitarPantallaCompleta() {
             const elem = document.documentElement;
             if (elem.requestFullscreen) {
-                elem.requestFullscreen().catch(err => console.log("Permiso de fullscreen denegado por el usuario."));
-            } else if (elem.webkitRequestFullscreen) { /* Safari */
+                elem.requestFullscreen().catch(err => console.log("Fullscreen restringido por el navegador."));
+            } else if (elem.webkitRequestFullscreen) {
                 elem.webkitRequestFullscreen();
-            } else if (elem.msRequestFullscreen) { /* IE11 */
+            } else if (elem.msRequestFullscreen) {
                 elem.msRequestFullscreen();
             }
         }
@@ -299,7 +301,7 @@
             }
         }
 
-        // DETECTORES
+        // DETECTORES DE SEGURIDAD
         document.addEventListener('visibilitychange', function() {
             if (document.hidden && examenEnCurso && seguridadActiva && !modalAbierto) {
                 registrarFalta("Cambio de pestaña / ventana minimizada");
