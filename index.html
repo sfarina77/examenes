@@ -35,7 +35,7 @@
 
         iframe { flex: 1; width: 100%; border: none; }
         
-        /* Sidebar (Oculta por defecto hasta validar examen) */
+        /* Sidebar (Oculta por defecto) */
         .sidebar { width: 340px; min-width: 340px; background-color: #111827; border-left: 1px solid #1f2937; display: none; flex-direction: column; padding: 20px; }
         .info-title { font-size: 13pt; font-weight: bold; color: #f8fafc; }
         .info-status { font-size: 10pt; color: #38bdf8; margin-top: 4px; }
@@ -57,10 +57,13 @@
         .modal-btn { background-color: #2563eb; color: white; font-weight: bold; border: none; padding: 12px 30px; border-radius: 6px; cursor: pointer; font-size: 11pt; }
         .modal-btn:hover { background-color: #1d4ed8; }
 
-        /* Banner de Bloqueo por Anulación */
-        .blocked-screen { display: none; flex-direction: column; justify-content: center; align-items: center; height: 100vh; background-color: #7f1d1d; color: white; text-align: center; padding: 20px; }
-        .blocked-screen h1 { font-size: 28pt; margin-bottom: 15px; }
-        .blocked-screen p { font-size: 14pt; max-width: 600px; color: #fecaca; }
+        /* PANTALLA DE BLOQUEO Y DESBLOQUEO DOCENTE */
+        .blocked-screen { display: none; flex-direction: column; justify-content: center; align-items: center; height: 100vh; background-color: #0f172a; color: white; text-align: center; padding: 20px; }
+        .blocked-card { background-color: #1e293b; border: 2px solid #ef4444; border-radius: 12px; padding: 30px; max-width: 450px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(239, 68, 68, 0.2); }
+        .blocked-card h1 { font-size: 20pt; color: #ef4444; margin-bottom: 12px; }
+        .blocked-card p { font-size: 11pt; color: #cbd5e1; margin-bottom: 20px; line-height: 1.4; }
+        .unlock-btn { background-color: #16a34a; color: white; font-size: 11pt; font-weight: bold; border: none; padding: 12px 25px; border-radius: 8px; cursor: pointer; transition: background 0.2s; }
+        .unlock-btn:hover { background-color: #15803d; }
     </style>
 </head>
 <body>
@@ -144,11 +147,16 @@
         </div>
     </div>
 
-    <!-- PANTALLA DE ANULACIÓN POR 5 STRIKES -->
+    <!-- PANTALLA DE BLOQUEO CON INGRESO DE CLAVE DE REINGRESO -->
     <div id="blockedView" class="blocked-screen">
-        <h1>🚨 EVALUACIÓN DESACTIVADA 🚨</h1>
-        <p>Has alcanzado el límite máximo de intentos permitidos (5/5) al hacer clic fuera o salir de la pantalla.</p>
-        <p style="margin-top: 20px; font-weight: bold; color: white;">Comunícate con tu docente o aplicador.</p>
+        <div class="blocked-card">
+            <h1>🚨 EVALUACIÓN DESACTIVADA 🚨</h1>
+            <p>Se ha superado el límite de intentos permitidos (5/5). Para reanudar el examen, solicite al docente que ingrese la <strong>Clave de Reingreso</strong>.</p>
+            
+            <input type="password" id="teacherKey" class="code-input" style="width: 100%; font-size: 12pt; margin-bottom: 12px;" placeholder="CLAVE DE REINGRESO">
+            <button class="unlock-btn" onclick="desbloquearExamen()">Desbloquear e Iniciar</button>
+            <div id="unlockError" class="error-msg"></div>
+        </div>
     </div>
 
     <script>
@@ -158,77 +166,117 @@
         let seguridadActiva = false;
         let intentosEvasion = 0;
         let modalAbierto = false;
+        let codigoExamenActual = "";
+        let claveDesbloqueoCorrecta = "";
 
+        // =========================================================================
+        // VALIDACIÓN DE CÓDIGO DE EXAMEN
+        // =========================================================================
         function validarExamen() {
-    const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
-    const errorLog = document.getElementById('errorLog');
-    
-    if(!codigoInput) return;
-    errorLog.innerText = "Verificando código...";
+            const codigoInput = document.getElementById('examCode').value.trim().toUpperCase();
+            const errorLog = document.getElementById('errorLog');
+            
+            if(!codigoInput) return;
+            errorLog.innerText = "Verificando código...";
 
-    fetch(JSON_URL)
-        .then(response => {
-            if (!response.ok) throw new Error("Error de conexión.");
-            return response.json();
-        })
-        .then(db => {
-            if (codigoInput in db) {
-                const datosExamen = db[codigoInput];
-                
-                document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
-                document.getElementById('examIframe').src = datosExamen.url;
-                
-                // CONTROL EXACTO DE LA BARRA LATERAL ENTERA
-                const sidebarBlock = document.getElementById('sidebarBlock');
-                
-                if (datosExamen.permitir_calculadora === true) {
-                    sidebarBlock.style.setProperty('display', 'flex', 'important'); // Muestra panel lateral con calculadora
-                } else {
-                    sidebarBlock.style.setProperty('display', 'none', 'important'); // OCULTA PANEL COMPLETO (Examen ocupa el 100%)
-                }
-                
-                document.getElementById('loginView').style.display = 'none';
-                document.getElementById('kioskView').style.display = 'flex';
-                
-                examenEnCurso = true;
+            fetch(JSON_URL)
+                .then(response => {
+                    if (!response.ok) throw new Error("Error de conexión.");
+                    return response.json();
+                })
+                .then(db => {
+                    if (codigoInput in db) {
+                        const datosExamen = db[codigoInput];
+                        codigoExamenActual = codigoInput;
+                        
+                        // Busca "clave_reingreso", con respaldo a "pin_salida"
+                        claveDesbloqueoCorrecta = datosExamen.clave_reingreso || datosExamen.pin_salida || "1234";
 
-                // Intentar poner en Pantalla Completa automáticamente
-                solicitarPantallaCompleta();
+                        // Si existe un registro previo de bloqueo en este navegador local
+                        if (localStorage.getItem('bloqueado_' + codigoExamenActual) === 'true') {
+                            mostrarPantallaBloqueo();
+                            return;
+                        }
 
-                // INSTRUCCIÓN INICIAL EN MODAL
-                mostrarModal(
-                    "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
-                    "ℹ️ INSTRUCCIÓN IMPORTANTE",
-                    function() {
-                        setTimeout(() => { seguridadActiva = true; }, 300);
+                        iniciarPrueba(datosExamen);
+
+                    } else {
+                        errorLog.innerText = "❌ El código de examen no existe.";
                     }
-                );
+                })
+                .catch(err => {
+                    errorLog.innerText = `❌ Error de red al validar.`;
+                });
+        }
 
+        function iniciarPrueba(datosExamen) {
+            document.getElementById('examName').innerText = `📝 ${datosExamen.nombre || 'Evaluación'}`;
+            document.getElementById('examIframe').src = datosExamen.url;
+            
+            // Ocultar / Mostrar Sidebar completa
+            const sidebarBlock = document.getElementById('sidebarBlock');
+            if (datosExamen.permitir_calculadora === true) {
+                sidebarBlock.style.setProperty('display', 'flex', 'important');
             } else {
-                errorLog.innerText = "❌ El código de examen no existe.";
+                sidebarBlock.style.setProperty('display', 'none', 'important');
             }
-        })
-        .catch(err => {
-            errorLog.innerText = `❌ Error de red al validar.`;
-        });
-}
+            
+            document.getElementById('loginView').style.display = 'none';
+            document.getElementById('blockedView').style.display = 'none';
+            document.getElementById('kioskView').style.display = 'flex';
+            
+            examenEnCurso = true;
+            solicitarPantallaCompleta();
+
+            // Instrucción Inicial Modal
+            mostrarModal(
+                "RECUERDE QUE NO PUEDE SALIR DE ESTA PANTALLA DURANTE LA EVALUACION O CLASE, SI SALE SERA DESACTIVADA SU EVALUACIÓN",
+                "ℹ️ INSTRUCCIÓN IMPORTANTE",
+                function() {
+                    setTimeout(() => { seguridadActiva = true; }, 300);
+                }
+            );
+        }
+
+        // =========================================================================
+        // CONTROL DE BLOQUEO Y DESBLOQUEO
+        // =========================================================================
+        function mostrarPantallaBloqueo() {
+            examenEnCurso = false;
+            seguridadActiva = false;
+            document.getElementById('loginView').style.display = 'none';
+            document.getElementById('kioskView').style.display = 'none';
+            document.getElementById('blockedView').style.display = 'flex';
+            document.getElementById('examIframe').src = "about:blank";
+        }
+
+        function desbloquearExamen() {
+            const inputKey = document.getElementById('teacherKey').value.trim();
+            const unlockError = document.getElementById('unlockError');
+
+            if (inputKey === claveDesbloqueoCorrecta) {
+                // Elimina el registro del navegador
+                localStorage.removeItem('bloqueado_' + codigoExamenActual);
+                intentosEvasion = 0;
+                document.getElementById('teacherKey').value = "";
+                unlockError.innerText = "";
+
+                // Reinicia la prueba
+                validarExamen();
+            } else {
+                unlockError.innerText = "❌ Clave de reingreso incorrecta.";
+            }
+        }
+
         // =========================================================================
         // NAVEGACIÓN Y FULLSCREEN
         // =========================================================================
         function goBack() {
-            try {
-                document.getElementById('examIframe').contentWindow.history.back();
-            } catch(e) {
-                console.log("Navegación restringida por política de origen.");
-            }
+            try { document.getElementById('examIframe').contentWindow.history.back(); } catch(e) {}
         }
 
         function goForward() {
-            try {
-                document.getElementById('examIframe').contentWindow.history.forward();
-            } catch(e) {
-                console.log("Navegación restringida por política de origen.");
-            }
+            try { document.getElementById('examIframe').contentWindow.history.forward(); } catch(e) {}
         }
 
         function reloadIframe() {
@@ -239,7 +287,7 @@
         function solicitarPantallaCompleta() {
             const elem = document.documentElement;
             if (elem.requestFullscreen) {
-                elem.requestFullscreen().catch(err => console.log("Fullscreen restringido por el navegador."));
+                elem.requestFullscreen().catch(err => console.log("Fullscreen restringido."));
             } else if (elem.webkitRequestFullscreen) {
                 elem.webkitRequestFullscreen();
             } else if (elem.msRequestFullscreen) {
@@ -251,9 +299,7 @@
             if (!document.fullscreenElement) {
                 solicitarPantallaCompleta();
             } else {
-                if (document.exitFullscreen) {
-                    document.exitFullscreen();
-                }
+                if (document.exitFullscreen) document.exitFullscreen();
             }
         }
 
@@ -292,12 +338,9 @@
                     `⚠️ ADVERTENCIA (${intentosEvasion}/5)`
                 );
             } else {
-                // AL 5° INTENTO SE DESACTIVA LA EVALUACIÓN
-                examenEnCurso = false;
-                seguridadActiva = false;
-                document.getElementById('examIframe').src = "about:blank"; 
-                document.getElementById('kioskView').style.display = 'none';
-                document.getElementById('blockedView').style.display = 'flex';
+                // REGISTRAR MARCA DE BLOQUEO Y MOSTRAR PANTALLA DE REINGRESO
+                localStorage.setItem('bloqueado_' + codigoExamenActual, 'true');
+                mostrarPantallaBloqueo();
             }
         }
 
@@ -316,9 +359,13 @@
             }, 300);
         });
 
-        // TECLA ENTER
+        // TECLAS ENTER
         document.getElementById('examCode').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') validarExamen();
+        });
+
+        document.getElementById('teacherKey').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') desbloquearExamen();
         });
 
         // CALCULADORA CIENTÍFICA
