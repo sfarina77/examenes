@@ -160,7 +160,8 @@
     </div>
 
     <script>
-        const JSON_URL = "https://raw.githubusercontent.com/sfarina77/examenes/main/examenes.json";
+        // Apuntando directamente a tu API en Hugging Face
+        const JSON_URL = "https://sfarina77-control-examenes.hf.space/";
         
         let examenEnCurso = false;
         let seguridadActiva = false;
@@ -205,7 +206,7 @@
                     }
                 })
                 .catch(err => {
-                    errorLog.innerText = `❌ Error de red al validar.`;
+                    errorLog.innerText = `❌ Error de red al conectar con Hugging Face.`;
                 });
         }
 
