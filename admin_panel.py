@@ -1,99 +1,93 @@
-import streamlit as st
-import requests
+import panel as pn
 import json
-import base64
+import os
 
-# =========================================================================
-# CONFIGURACIÓN DE LAS CREDENCIALES DE GITHUB
-# =========================================================================
-# Extraemos el token de forma segura
-GITHUB_TOKEN = st.secrets["GITHUB_TOKEN"]  
-REPO_OWNER = "sfarina77"
-REPO_NAME = "examenes"
-FILE_PATH = "examenes.json"
-# =========================================================================
+pn.extension()
 
-URL_API = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/contents/{FILE_PATH}"
-HEADERS = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+JSON_FILE = "examenes.json"
 
-st.set_page_config(page_title="Control de Exámenes", page_icon="🔒", layout="centered")
+def cargar_datos():
+    if not os.path.exists(JSON_FILE):
+        return {}
+    try:
+        with open(JSON_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
 
-st.title("🎛️ Panel de Control - Sistema de Exámenes")
-st.markdown("Gestiona los códigos, URLs, PINs y Claves de Reingreso en tiempo real.")
-st.divider()
+def guardar_datos(datos):
+    with open(JSON_FILE, "w", encoding="utf-8") as f:
+        json.dump(datos, f, ensure_ascii=False, indent=2)
 
-def descargar_json_github():
-    res = requests.get(URL_API, headers=HEADERS)
-    if res.status_code == 200:
-        datos_api = res.json()
-        contenido_b64 = datos_api["content"]
-        json_decodificado = base64.b64decode(contenido_b64).decode('utf-8')
-        return json.loads(json_decodificado), datos_api["sha"]
-    else:
-        st.error("No se pudo conectar con GitHub. Verifica tu Token o Repositorio.")
-        return {}, None
+# CAMPOS DEL FORMULARIO
+input_codigo = pn.widgets.TextInput(name="Código del Examen (Ej: EXAM303)", value="")
+input_nombre = pn.widgets.TextInput(name="Nombre Descriptivo (Ej: Examen de Admisión)", value="")
+input_url = pn.widgets.TextInput(name="URL de la Evaluación", value="")
+input_pin = pn.widgets.TextInput(name="PIN de Salida del Docente", value="")
 
-def guardar_json_github(diccionario_actualizado, sha, mensaje_commit):
-    json_str = json.dumps(diccionario_actualizado, indent=2, ensure_ascii=False)
-    json_b64 = base64.b64encode(json_str.encode('utf-8')).decode('utf-8')
-    
-    payload = {
-        "message": mensaje_commit,
-        "content": json_b64,
-        "sha": sha
+# NUEVO CAMPO AGREGADO:
+input_reingreso = pn.widgets.TextInput(
+    name="Clave de Reingreso (Para desbloqueo tras 5 faltas)", 
+    placeholder="Si se deja vacío, usará el PIN de Salida", 
+    value=""
+)
+
+chk_calc = pn.widgets.Checkbox(name="Habilitar Calculadora Científica para este examen", value=False)
+btn_guardar = pn.widgets.Button(name="Guardar Cambios", button_type="primary")
+alert_box = pn.pane.Markdown("")
+
+def ejecutar_guardado(event):
+    codigo = input_codigo.value.strip().upper()
+    nombre = input_nombre.value.strip()
+    url = input_url.value.strip()
+    pin = input_pin.value.strip()
+    reingreso = input_reingreso.value.strip()
+    calc = chk_calc.value
+
+    if not codigo or not nombre or not url or not pin:
+        alert_box.object = "⚠️ **Por favor completa los campos obligatorios (Código, Nombre, URL y PIN).**"
+        return
+
+    # Si no ingresa clave de reingreso, asigna por defecto el PIN de Salida
+    clave_final = reingreso if reingreso else pin
+
+    db = cargar_datos()
+    db[codigo] = {
+        "nombre": nombre,
+        "url": url,
+        "pin_salida": pin,
+        "clave_reingreso": clave_final,
+        "permitir_calculadora": calc
     }
+
+    guardar_datos(db)
     
-    res = requests.put(URL_API, headers=HEADERS, json=payload)
-    if res.status_code == 200:
-        st.success(f"🚀 ¡Servidor actualizado con éxito!")
-        return True
-    else:
-        st.error("Error al guardar los cambios en GitHub.")
-        return False
-
-db_examenes, sha_actual = descargar_json_github()
-
-if db_examenes:
-    st.markdown("### 📋 Exámenes Activos en la Plataforma")
-    for codigo, info in list(db_examenes.items()):
-        with st.expander(f"🔹 {codigo} - {info.get('nombre', 'Sin Nombre')}"):
-            st.write(f"**URL de Evaluación:** {info.get('url', '')}")
-            st.write(f"**PIN de Cierre Docente:** `{info.get('pin_salida', 'N/A')}`")
-            st.write(f"**Clave de Reingreso:** `{info.get('clave_reingreso', info.get('pin_salida', 'N/A'))}`")
-            st.write(f"**Calculadora Habilitada:** {'Sí 🧮' if info.get('permitir_calculadora') else 'No ❌'}")
-            
-            if st.button(f"🗑️ Eliminar {codigo}", key=f"del_{codigo}"):
-                del db_examenes[codigo]
-                if guardar_json_github(db_examenes, sha_actual, f"Se eliminó el examen {codigo}"):
-                    st.rerun()
-                    
-    st.divider()
-
-    st.markdown("### ➕ Agregar / ✏️ Modificar Examen")
+    # Limpiar inputs
+    input_codigo.value = ""
+    input_nombre.value = ""
+    input_url.value = ""
+    input_pin.value = ""
+    input_reingreso.value = ""
+    chk_calc.value = False
     
-    with st.form("formulario_examen", clear_on_submit=True):
-        nuevo_codigo = st.text_input("Código del Examen (Ej: EXAM303)").strip().upper()
-        nuevo_nombre = st.text_input("Nombre Descriptivo (Ej: Examen de Admisión)")
-        nueva_url = st.text_input("URL de la Evaluación")
-        nuevo_pin = st.text_input("PIN de Salida del Docente")
-        nueva_clave_reingreso = st.text_input("Clave de Reingreso (Para desbloqueo tras 5 faltas)", placeholder="Si se deja vacío, usará el PIN de Salida")
-        permitir_calc = st.checkbox("Habilitar Calculadora Científica para este examen", value=False)
-        
-        enviar = st.form_submit_button("Guardar Cambios")
-        
-        if enviar:
-            if not nuevo_codigo or not nuevo_nombre or not nueva_url or not nuevo_pin:
-                st.warning("Por favor rellena al menos Código, Nombre, URL y PIN de Salida.")
-            else:
-                # Si la clave de reingreso se deja en blanco, toma el PIN de salida
-                clave_final = nueva_clave_reingreso.strip() if nueva_clave_reingreso.strip() else nuevo_pin.strip()
-                
-                db_examenes[nuevo_codigo] = {
-                    "nombre": nuevo_nombre.strip(),
-                    "url": nueva_url.strip(),
-                    "pin_salida": nuevo_pin.strip(),
-                    "clave_reingreso": clave_final,
-                    "permitir_calculadora": permitir_calc
-                }
-                if guardar_json_github(db_examenes, sha_actual, f"Se actualizó/creó el examen {nuevo_codigo}"):
-                    st.rerun()
+    alert_box.object = f"✅ **Examen '{codigo}' guardado con éxito.**"
+
+btn_guardar.on_click(ejecutar_guardado)
+
+# ESTRUCTURA DE LA INTERFAZ
+form_card = pn.Card(
+    input_codigo,
+    input_nombre,
+    input_url,
+    input_pin,
+    input_reingreso,  # <-- Se inserta aquí el nuevo campo
+    chk_calc,
+    pn.Spacer(height=10),
+    btn_guardar,
+    alert_box,
+    title="➕ Agregar / ✏️ Modificar Examen",
+    collapsible=False
+)
+
+layout = pn.Column(form_card, width=600)
+layout.servable()
