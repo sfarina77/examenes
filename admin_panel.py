@@ -6,7 +6,7 @@ import base64
 # =========================================================================
 # CONFIGURACIÓN DE LAS CREDENCIALES DE GITHUB
 # =========================================================================
-# Extraemos el token de forma segura (sin escribirlo en el código)
+# Extraemos el token de forma segura
 GITHUB_TOKEN = st.secrets["GITHUB_TOKEN"]  
 REPO_OWNER = "sfarina77"
 REPO_NAME = "examenes"
@@ -19,7 +19,7 @@ HEADERS = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.
 st.set_page_config(page_title="Control de Exámenes", page_icon="🔒", layout="centered")
 
 st.title("🎛️ Panel de Control - Sistema de Exámenes")
-st.markdown("Gestiona los códigos, URLs y PINs de salida en tiempo real.")
+st.markdown("Gestiona los códigos, URLs, PINs y Claves de Reingreso en tiempo real.")
 st.divider()
 
 def descargar_json_github():
@@ -34,7 +34,7 @@ def descargar_json_github():
         return {}, None
 
 def guardar_json_github(diccionario_actualizado, sha, mensaje_commit):
-    json_str = json.dumps(diccionario_actualizado, indent=2)
+    json_str = json.dumps(diccionario_actualizado, indent=2, ensure_ascii=False)
     json_b64 = base64.b64encode(json_str.encode('utf-8')).decode('utf-8')
     
     payload = {
@@ -56,14 +56,16 @@ db_examenes, sha_actual = descargar_json_github()
 if db_examenes:
     st.markdown("### 📋 Exámenes Activos en la Plataforma")
     for codigo, info in list(db_examenes.items()):
-        with st.expander(f"🔹 {codigo} - {info['nombre']}"):
-            st.write(f"**URL de Evaluación:** {info['url']}")
-            st.write(f"**PIN de Cierre Docente:** `{info['pin_salida']}`")
+        with st.expander(f"🔹 {codigo} - {info.get('nombre', 'Sin Nombre')}"):
+            st.write(f"**URL de Evaluación:** {info.get('url', '')}")
+            st.write(f"**PIN de Cierre Docente:** `{info.get('pin_salida', 'N/A')}`")
+            st.write(f"**Clave de Reingreso:** `{info.get('clave_reingreso', info.get('pin_salida', 'N/A'))}`")
+            st.write(f"**Calculadora Habilitada:** {'Sí 🧮' if info.get('permitir_calculadora') else 'No ❌'}")
             
             if st.button(f"🗑️ Eliminar {codigo}", key=f"del_{codigo}"):
                 del db_examenes[codigo]
                 if guardar_json_github(db_examenes, sha_actual, f"Se eliminó el examen {codigo}"):
-                    st.columns(1) # Forzar refresco
+                    st.rerun()
                     
     st.divider()
 
@@ -74,17 +76,24 @@ if db_examenes:
         nuevo_nombre = st.text_input("Nombre Descriptivo (Ej: Examen de Admisión)")
         nueva_url = st.text_input("URL de la Evaluación")
         nuevo_pin = st.text_input("PIN de Salida del Docente")
+        nueva_clave_reingreso = st.text_input("Clave de Reingreso (Para desbloqueo tras 5 faltas)", placeholder="Si se deja vacío, usará el PIN de Salida")
+        permitir_calc = st.checkbox("Habilitar Calculadora Científica para este examen", value=False)
         
         enviar = st.form_submit_button("Guardar Cambios")
         
         if enviar:
             if not nuevo_codigo or not nuevo_nombre or not nueva_url or not nuevo_pin:
-                st.warning("Por favor rellena todos los campos.")
+                st.warning("Por favor rellena al menos Código, Nombre, URL y PIN de Salida.")
             else:
+                # Si la clave de reingreso se deja en blanco, toma el PIN de salida
+                clave_final = nueva_clave_reingreso.strip() if nueva_clave_reingreso.strip() else nuevo_pin.strip()
+                
                 db_examenes[nuevo_codigo] = {
-                    "nombre": nuevo_nombre,
-                    "url": nueva_url,
-                    "pin_salida": nuevo_pin
+                    "nombre": nuevo_nombre.strip(),
+                    "url": nueva_url.strip(),
+                    "pin_salida": nuevo_pin.strip(),
+                    "clave_reingreso": clave_final,
+                    "permitir_calculadora": permitir_calc
                 }
                 if guardar_json_github(db_examenes, sha_actual, f"Se actualizó/creó el examen {nuevo_codigo}"):
-                    st.columns(1)
+                    st.rerun()
