@@ -1,8 +1,6 @@
-import panel as pn
+import streamlit as st
 import json
 import os
-
-pn.extension()
 
 JSON_FILE = "examenes.json"
 
@@ -19,75 +17,64 @@ def guardar_datos(datos):
     with open(JSON_FILE, "w", encoding="utf-8") as f:
         json.dump(datos, f, ensure_ascii=False, indent=2)
 
-# CAMPOS DEL FORMULARIO
-input_codigo = pn.widgets.TextInput(name="Código del Examen (Ej: EXAM303)", value="")
-input_nombre = pn.widgets.TextInput(name="Nombre Descriptivo (Ej: Examen de Admisión)", value="")
-input_url = pn.widgets.TextInput(name="URL de la Evaluación", value="")
-input_pin = pn.widgets.TextInput(name="PIN de Salida del Docente", value="")
+st.set_page_config(page_title="Control de Exámenes", page_icon="🔒", layout="centered")
 
-# NUEVO CAMPO AGREGADO:
-input_reingreso = pn.widgets.TextInput(
-    name="Clave de Reingreso (Para desbloqueo tras 5 faltas)", 
-    placeholder="Si se deja vacío, usará el PIN de Salida", 
-    value=""
-)
+st.title("🎛️ Panel de Control - Sistema de Exámenes")
+st.markdown("Gestiona los códigos, URLs, PINs y Claves de Reingreso.")
+st.divider()
 
-chk_calc = pn.widgets.Checkbox(name="Habilitar Calculadora Científica para este examen", value=False)
-btn_guardar = pn.widgets.Button(name="Guardar Cambios", button_type="primary")
-alert_box = pn.pane.Markdown("")
+db_examenes = cargar_datos()
 
-def ejecutar_guardado(event):
-    codigo = input_codigo.value.strip().upper()
-    nombre = input_nombre.value.strip()
-    url = input_url.value.strip()
-    pin = input_pin.value.strip()
-    reingreso = input_reingreso.value.strip()
-    calc = chk_calc.value
+# MOSTRAR EXÁMENES EXISTENTES
+if db_examenes:
+    st.markdown("### 📋 Exámenes Activos")
+    for codigo, info in list(db_examenes.items()):
+        with st.expander(f"🔹 {codigo} - {info.get('nombre', 'Sin Nombre')}"):
+            st.write(f"**URL de Evaluación:** {info.get('url', '')}")
+            st.write(f"**PIN de Cierre Docente:** `{info.get('pin_salida', 'N/A')}`")
+            st.write(f"**Clave de Reingreso:** `{info.get('clave_reingreso', info.get('pin_salida', 'N/A'))}`")
+            st.write(f"**Calculadora:** {'Habilitada 🧮' if info.get('permitir_calculadora') else 'Deshabilitada ❌'}")
+            
+            if st.button(f"🗑️ Eliminar {codigo}", key=f"del_{codigo}"):
+                del db_examenes[codigo]
+                guardar_datos(db_examenes)
+                st.rerun()
 
-    if not codigo or not nombre or not url or not pin:
-        alert_box.object = "⚠️ **Por favor completa los campos obligatorios (Código, Nombre, URL y PIN).**"
-        return
+st.divider()
 
-    # Si no ingresa clave de reingreso, asigna por defecto el PIN de Salida
-    clave_final = reingreso if reingreso else pin
+# FORMULARIO PARA AGREGAR / MODIFICAR
+st.markdown("### ➕ Agregar / ✏️ Modificar Examen")
 
-    db = cargar_datos()
-    db[codigo] = {
-        "nombre": nombre,
-        "url": url,
-        "pin_salida": pin,
-        "clave_reingreso": clave_final,
-        "permitir_calculadora": calc
-    }
-
-    guardar_datos(db)
+with st.form("formulario_examen", clear_on_submit=True):
+    nuevo_codigo = st.text_input("Código del Examen (Ej: EXAM303)").strip().upper()
+    nuevo_nombre = st.text_input("Nombre Descriptivo (Ej: Examen de Admisión)")
+    nueva_url = st.text_input("URL de la Evaluación")
+    nuevo_pin = st.text_input("PIN de Salida del Docente")
     
-    # Limpiar inputs
-    input_codigo.value = ""
-    input_nombre.value = ""
-    input_url.value = ""
-    input_pin.value = ""
-    input_reingreso.value = ""
-    chk_calc.value = False
+    # NUEVO CAMPO SOLICITADO
+    nueva_clave_reingreso = st.text_input(
+        "Clave de Reingreso (Para desbloqueo tras 5 faltas)", 
+        placeholder="Si se deja vacío, usará el PIN de Salida"
+    )
     
-    alert_box.object = f"✅ **Examen '{codigo}' guardado con éxito.**"
-
-btn_guardar.on_click(ejecutar_guardado)
-
-# ESTRUCTURA DE LA INTERFAZ
-form_card = pn.Card(
-    input_codigo,
-    input_nombre,
-    input_url,
-    input_pin,
-    input_reingreso,  # <-- Se inserta aquí el nuevo campo
-    chk_calc,
-    pn.Spacer(height=10),
-    btn_guardar,
-    alert_box,
-    title="➕ Agregar / ✏️ Modificar Examen",
-    collapsible=False
-)
-
-layout = pn.Column(form_card, width=600)
-layout.servable()
+    permitir_calc = st.checkbox("Habilitar Calculadora Científica para este examen", value=False)
+    
+    enviar = st.form_submit_button("Guardar Cambios")
+    
+    if enviar:
+        if not nuevo_codigo or not nuevo_nombre or not nueva_url or not nuevo_pin:
+            st.warning("⚠️ Por favor rellena al menos Código, Nombre, URL y PIN de Salida.")
+        else:
+            clave_final = nueva_clave_reingreso.strip() if nueva_clave_reingreso.strip() else nuevo_pin.strip()
+            
+            db_examenes[nuevo_codigo] = {
+                "nombre": nuevo_nombre.strip(),
+                "url": nueva_url.strip(),
+                "pin_salida": nuevo_pin.strip(),
+                "clave_reingreso": clave_final,
+                "permitir_calculadora": permitir_calc
+            }
+            
+            guardar_datos(db_examenes)
+            st.success(f"🚀 ¡Examen {nuevo_codigo} guardado con éxito!")
+            st.rerun()
