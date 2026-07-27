@@ -44,7 +44,7 @@ def guardar_json_github(diccionario_actualizado, sha, mensaje_commit):
     
     res = requests.put(URL_API, headers=HEADERS, json=payload)
     if res.status_code == 200:
-        st.success(f"🚀 ¡Servidor actualizado con éxito!")
+        st.success("🚀 ¡Servidor actualizado con éxito!")
         return True
     else:
         st.error("Error al guardar los cambios en GitHub.")
@@ -55,16 +55,15 @@ db_examenes, sha_actual = descargar_json_github()
 if db_examenes:
     st.markdown("### 📋 Exámenes Activos en la Plataforma")
     for codigo, info in list(db_examenes.items()):
-        with st.expander(f"🔹 {codigo} - {info['nombre']}"):
-            st.write(f"**URL de Evaluación:** {info['url']}")
-            st.write(f"**PIN de Cierre Docente:** `{info['pin_salida']}`")
-            # --- LÍNEA AGREGADA: Muestra la clave de reingreso en la lista ---
-            st.write(f"**Clave de Reingreso:** `{info.get('clave_reingreso', info['pin_salida'])}`")
+        with st.expander(f"🔹 {codigo} - {info.get('nombre', '')}"):
+            st.write(f"**URL de Evaluación:** {info.get('url', '')}")
+            st.write(f"**PIN de Cierre Docente:** `{info.get('pin_salida', '')}`")
+            st.write(f"**Clave de Reingreso:** `{info.get('clave_reingreso', info.get('pin_salida', ''))}`")
             
             if st.button(f"🗑️ Eliminar {codigo}", key=f"del_{codigo}"):
                 del db_examenes[codigo]
                 if guardar_json_github(db_examenes, sha_actual, f"Se eliminó el examen {codigo}"):
-                    st.columns(1) # Forzar refresco
+                    st.rerun()
                     
     st.divider()
 
@@ -76,24 +75,26 @@ if db_examenes:
         nueva_url = st.text_input("URL de la Evaluación")
         nuevo_pin = st.text_input("PIN de Salida del Docente")
         
-        # --- LÍNEA AGREGADA: Campo de texto en el formulario ---
-        nueva_clave_reingreso = st.text_input("Clave de Reingreso (Docente / Desbloqueo)")
+        # 🔑 CAMPO NUEVO
+        nueva_clave_reingreso = st.text_input("Clave de Reingreso (Opcional - Usará el PIN de Salida si está vacío)")
+        
+        # 🧮 CAMPO EXISTENTE
+        permitir_calc = st.checkbox("Habilitar Calculadora Científica para este examen", value=False)
         
         enviar = st.form_submit_button("Guardar Cambios")
         
         if enviar:
             if not nuevo_codigo or not nuevo_nombre or not nueva_url or not nuevo_pin:
-                st.warning("Por favor rellena todos los campos.")
+                st.warning("Por favor rellena al menos Código, Nombre, URL y PIN de Salida.")
             else:
-                # Si no escribes clave de reingreso, asigna automáticamente el PIN de salida
                 clave_final = nueva_clave_reingreso.strip() if nueva_clave_reingreso.strip() else nuevo_pin.strip()
                 
                 db_examenes[nuevo_codigo] = {
-                    "nombre": nuevo_nombre,
-                    "url": nueva_url,
-                    "pin_salida": nuevo_pin,
-                    # --- LÍNEA AGREGADA: Se guarda en el JSON ---
-                    "clave_reingreso": clave_final
+                    "nombre": nuevo_nombre.strip(),
+                    "url": nueva_url.strip(),
+                    "pin_salida": nuevo_pin.strip(),
+                    "clave_reingreso": clave_final,
+                    "permitir_calculadora": permitir_calc
                 }
                 if guardar_json_github(db_examenes, sha_actual, f"Se actualizó/creó el examen {nuevo_codigo}"):
-                    st.columns(1)
+                    st.rerun()
