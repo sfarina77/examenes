@@ -32,5 +32,12 @@
     "url": "https://evaluaciones.edu.gob.sv/",
     "pin_salida": "1967",
     "clave_reingreso": "1967"
+  },
+  "EXAMEN2": {
+    "nombre": "Prueba",
+    "url": "Evaluaciones.edu.gob.sv",
+    "pin_salida": "1234",
+    "clave_reingreso": "1234",
+    "permitir_calculadora": true
   }
 }
