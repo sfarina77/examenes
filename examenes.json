@@ -39,12 +39,5 @@
     "pin_salida": "1234",
     "clave_reingreso": "1234",
     "permitir_calculadora": true
-  },
-  "XXXX": {
-    "nombre": "xxxxx",
-    "url": "xxxxxx",
-    "pin_salida": "234",
-    "clave_reingreso": "3233",
-    "permitir_calculadora": false
   }
 }
